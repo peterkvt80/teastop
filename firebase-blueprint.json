@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "TeletextProject": {
+      "title": "TeletextProject",
+      "description": "A teletext project entry indexed in TEASTOP.CO.UK on a specific 3-digit page number.",
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "string",
+          "pattern": "^[1-8][0-9]{2}$",
+          "minLength": 3,
+          "maxLength": 3,
+          "description": "3-digit teletext page number (100-899)."
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "URL-safe slug for hash routing."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 14,
+          "description": "Uppercase teletext index title."
+        },
+        "shortDesc": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 18,
+          "description": "Short tagline shown on index rows."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["TOOL", "GUIDE", "FEED", "ART", "SPEC"],
+          "description": "Teletext project classification."
+        },
+        "year": {
+          "type": "string",
+          "pattern": "^[0-9]{4}$",
+          "minLength": 4,
+          "maxLength": 4,
+          "description": "4-digit release or update year."
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional live URL for the project."
+        },
+        "summary": {
+          "type": "array",
+          "description": "Wrapped summary lines (1 to 8 strings, max 38 chars each)."
+        },
+        "highlights": {
+          "type": "array",
+          "description": "Key capability lines (1 to 10 strings, max 38 chars each)."
+        },
+        "isCore": {
+          "type": "boolean",
+          "description": "Whether this is a core TEASTOP utility page."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility flag for the teletext index."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the verified user who created the entry."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "page",
+        "slug",
+        "title",
+        "shortDesc",
+        "category",
+        "year",
+        "url",
+        "summary",
+        "highlights",
+        "isCore",
+        "isPublic",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Grants admin privileges to a specific user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "ConnectionTest": {
+      "title": "ConnectionTest",
+      "description": "Startup Firestore connectivity verification document.",
+      "type": "object",
+      "properties": {}
+    }
+  },
+  "firestore": {
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/TeletextProject" },
+      "description": "Publicly readable teletext project index entries keyed by 3-digit page number."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Admin role registry documents."
+    },
+    "/test/connection": {
+      "schema": { "$ref": "#/entities/ConnectionTest" },
+      "description": "Read-only connectivity check path."
+    }
+  }
+}

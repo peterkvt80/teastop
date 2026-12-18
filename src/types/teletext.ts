@@ -1,0 +1,76 @@
+export type TeletextFgColor =
+  | 'red'
+  | 'green'
+  | 'yellow'
+  | 'blue'
+  | 'magenta'
+  | 'cyan'
+  | 'white';
+
+export type TeletextColor = 'black' | TeletextFgColor;
+
+export type ProjectCategory = 'TOOL' | 'GUIDE' | 'FEED' | 'ART' | 'SPEC';
+
+export interface TeletextProject {
+  page: string; // 3-digit page number, e.g. "101", "310"
+  slug: string; // e.g. "bridger"
+  title: string; // max 14 chars for index list
+  shortDesc: string; // max 18 chars for index list
+  category: ProjectCategory;
+  year: string;
+  url: string;
+  summary: string[]; // lines wrapped to <= 38 chars
+  highlights: string[]; // bullet lines <= 38 chars
+  isCore?: boolean;
+  isPublic?: boolean;
+  authorId?: string;
+  isCloud?: boolean;
+}
+
+export interface TeletextRun {
+  text: string;
+  /**
+   * Optional array of 6-bit SAA5050 sixel masks (0..63), one per character cell.
+   */
+  sixels?: number[];
+  separated?: boolean;
+  fg: TeletextFgColor;
+  bg: TeletextColor;
+  action?:
+    | { type: 'page'; page: string }
+    | { type: 'subpage'; delta: number }
+    | { type: 'url'; url: string }
+    | { type: 'filter'; category: ProjectCategory | 'ALL' }
+    | { type: 'edit'; page: string }
+    | { type: 'delete'; page: string }
+    | { type: 'syncDefaults' }
+    | { type: 'signIn' }
+    | { type: 'signOut' }
+    | { type: 'submitForm' }
+    | { type: 'cancelForm' }
+    | { type: 'focusField'; fieldId: string }
+    | { type: 'selectCategory'; category: ProjectCategory }
+    | { type: 'setSearch'; value: string };
+  ariaLabel?: string;
+  isFastext?: boolean;
+  inputField?: {
+    id: string;
+    value: string;
+    placeholder?: string;
+    maxLength: number;
+    active: boolean;
+    cursorIndex?: number;
+  };
+}
+
+export type TeletextRow = TeletextRun[];
+
+export interface TeletextSubpage {
+  rows: TeletextRow[]; // Always strictly 24 rows, each summing to 40 cols
+}
+
+export interface StaticTeletextPage {
+  page: string;
+  title: string;
+  subpages: TeletextSubpage[];
+}

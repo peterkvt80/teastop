@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+:root {
+  --ttx-black: #000000;
+  --ttx-red: #ff0000;
+  --ttx-green: #00ff00;
+  --ttx-yellow: #ffff00;
+  --ttx-blue: #0000ff;
+  --ttx-magenta: #ff00ff;
+  --ttx-cyan: #00ffff;
+  --ttx-white: #ffffff;
+
+  /* Exact SAA5050 6x10 character slot proportions on a 40x24 grid (240x240 logical units) */
+  --cell-w: clamp(8px, min(calc((100vw - 24px) / 40), calc((100dvh - 32px) / 40)), 20px);
+  --cell-h: calc(var(--cell-w) * 10 / 6);
+  --ttx-font-size: calc(var(--cell-h) * 0.85);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: #111111;
+  color: var(--ttx-white);
+  font-family: 'BedsteadRegular', 'Bedstead', 'Courier New', monospace;
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: grayscale;
+  font-smooth: never;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Flat, sharp 40x24 Teletext screen — strictly zero CRT scanlines or phosphor glow */
+.ttx-screen {
+  background-color: var(--ttx-black);
+  border: 2px solid #2e2e2e;
+  padding: 8px;
+  display: inline-flex;
+  flex-direction: column;
+  user-select: none;
+}
+
+.ttx-grid {
+  display: flex;
+  flex-direction: column;
+  width: calc(var(--cell-w) * 40);
+  height: calc(var(--cell-h) * 24);
+  background-color: var(--ttx-black);
+}
+
+.ttx-row {
+  display: grid;
+  grid-template-columns: repeat(40, var(--cell-w));
+  width: calc(var(--cell-w) * 40);
+  height: var(--cell-h);
+  line-height: var(--cell-h);
+  font-size: var(--ttx-font-size);
+  white-space: pre;
+}
+
+.ttx-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--cell-w);
+  height: var(--cell-h);
+  line-height: var(--cell-h);
+  font-size: var(--ttx-font-size);
+  font-family: 'BedsteadRegular', 'Bedstead', 'Courier New', monospace;
+  font-weight: normal;
+  overflow: hidden;
+}
+
+.ttx-sixel-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Teletext Level 1 Palette (7 non-black foreground colours, 8 background colours) */
+.fg-red { color: var(--ttx-red); }
+.fg-green { color: var(--ttx-green); }
+.fg-yellow { color: var(--ttx-yellow); }
+.fg-blue { color: var(--ttx-blue); }
+.fg-magenta { color: var(--ttx-magenta); }
+.fg-cyan { color: var(--ttx-cyan); }
+.fg-white { color: var(--ttx-white); }
+
+.bg-black { background-color: var(--ttx-black); }
+.bg-red { background-color: var(--ttx-red); }
+.bg-green { background-color: var(--ttx-green); }
+.bg-yellow { background-color: var(--ttx-yellow); }
+.bg-blue { background-color: var(--ttx-blue); }
+.bg-magenta { background-color: var(--ttx-magenta); }
+.bg-cyan { background-color: var(--ttx-cyan); }
+.bg-white { background-color: var(--ttx-white); }
+
+/* Interactive row / button highlight using authentic Teletext white bg + blue text */
+.ttx-link:hover .ttx-cell,
+.ttx-link:focus-visible .ttx-cell {
+  background-color: var(--ttx-white);
+  color: var(--ttx-blue);
+}
+
+.ttx-fastext:hover .ttx-cell,
+.ttx-fastext:focus-visible .ttx-cell {
+  background-color: var(--ttx-white);
+  color: var(--ttx-blue);
+}

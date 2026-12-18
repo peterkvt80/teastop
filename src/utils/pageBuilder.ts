@@ -1,0 +1,1196 @@
+import { GUIDE_PAGES } from '../data/teletextData';
+import type {
+  ProjectCategory,
+  TeletextFgColor,
+  TeletextProject,
+  TeletextRow,
+  TeletextRun,
+} from '../types/teletext';
+import {
+  bannerBarRow,
+  bitmapToSixelMasks,
+  blankRow,
+  buildFastextRow,
+  buildHeaderRow,
+  centerText,
+  compileTeletextRow,
+  fitText,
+  indexEntryRow,
+  mosaicDividerRow,
+  padRowsTo,
+  SIXEL_LEFT,
+  SIXEL_RIGHT,
+  type TeletextToken,
+  textRow,
+  ttx,
+  wrapWords,
+} from './gridHelpers';
+
+export interface FormState {
+  mode: 'add' | 'edit';
+  originalPage?: string;
+  page: string;
+  title: string;
+  shortDesc: string;
+  category: ProjectCategory;
+  year: string;
+  url: string;
+  notes: string;
+  activeField: string;
+  errorMsg?: string;
+}
+
+export interface BuildPageOptions {
+  currentPage: string;
+  subpageIndex: number;
+  pageBuffer: string;
+  isPageInputActive: boolean;
+  clock: string;
+  projects: TeletextProject[];
+  searchQuery: string;
+  categoryFilter: ProjectCategory | 'ALL';
+  isSearchActive: boolean;
+  formState: FormState;
+  authReady: boolean;
+  userUid: string | null;
+  isAdmin: boolean;
+  isSaving: boolean;
+  cloudStatusMsg: string | null;
+  hasUnsyncedDefaults: boolean;
+}
+
+const CATEGORIES: ProjectCategory[] = ['TOOL', 'FEED', 'ART', 'SPEC', 'GUIDE'];
+
+// 64 sixels wide (32 chars) x 9 sixels tall (3 chars) TEASTOP mosaic banner
+// Centered: 5 + 54 + 5 = 64 sixels
+const TEASTOP_BANNER_PIXELS: string[] = [
+  '................................................................',
+  '.....######..######...####....#####..######...####...#####......',
+  '.....######..######..######..######..######..######..######.....',
+  '.......##....##......##..##..##........##....##..##..##..##.....',
+  '.......##....#####...######...####.....##....##..##..######.....',
+  '.......##....##......##..##......##....##....##..##..#####......',
+  '.......##....######..##..##..######....##....######..##.........',
+  '.......##....######..##..##..#####.....##.....####...##.........',
+  '................................................................',
+];
+
+function getProjectEmblem(project: TeletextProject): {
+  pixels: string[];
+  fg: TeletextFgColor;
+  bg: 'blue' | 'black';
+  separated?: boolean;
+} {
+  if (project.page === '101') {
+    return {
+      fg: 'cyan',
+      bg: 'blue',
+      pixels: [
+        '..##..##..',
+        '##########',
+        '##......##',
+        '##.####.##',
+        '##......##',
+        '##.###..##',
+        '##########',
+        '..##..##..',
+        '..........',
+      ],
+    };
+  }
+  if (project.page === '102') {
+    return {
+      fg: 'green',
+      bg: 'blue',
+      pixels: [
+        '##########',
+        '##..##..##',
+        '##......##',
+        '####..####',
+        '##......##',
+        '##..##..##',
+        '##..##..##',
+        '##########',
+        '..........',
+      ],
+    };
+  }
+  if (project.page === '103') {
+    return {
+      fg: 'yellow',
+      bg: 'black',
+      separated: true,
+      pixels: [
+        '##..##..##',
+        '##..##..##',
+        '..##..##..',
+        '..##..##..',
+        '##..##..##',
+        '##..##..##',
+        '..##..##..',
+        '..##..##..',
+        '..........',
+      ],
+    };
+  }
+  return {
+    fg: 'yellow',
+    bg: 'blue',
+    pixels: [
+      '########..',
+      '##....###.',
+      '##.####.##',
+      '##......##',
+      '##.####.##',
+      '##......##',
+      '##.####.##',
+      '##########',
+      '..........',
+    ],
+  };
+}
+
+function makeInputToken(
+  id: string,
+  value: string,
+  displayWidth: number,
+  active: boolean,
+  maxLength = displayWidth
+): TeletextToken {
+  const clipped = value.slice(0, maxLength);
+  let visible = clipped;
+  let cursorIndex = Math.min(clipped.length, displayWidth - 1);
+
+  if (active && clipped.length >= displayWidth) {
+    visible = clipped.slice(-(displayWidth - 1));
+    cursorIndex = displayWidth - 1;
+  }
+
+  const display = fitText(visible, displayWidth, active ? ' ' : '.');
+  return ttx.text(display, {
+    action: { type: 'focusField', fieldId: id },
+    ariaLabel: `Edit ${id}`,
+    inputField: {
+      id,
+      value,
+      maxLength,
+      active,
+      cursorIndex: active ? cursorIndex : undefined,
+    },
+  });
+}
+
+function getHeaderIndicator(opts: BuildPageOptions): {
+  text: string;
+  fg: TeletextFgColor;
+} {
+  if (opts.pageBuffer.length > 0) {
+    return {
+      text: 'P' + opts.pageBuffer.padEnd(3, '-'),
+      fg: 'green',
+    };
+  }
+  if (opts.isPageInputActive) {
+    return {
+      text: 'P___',
+      fg: 'green',
+    };
+  }
+  return {
+    text: 'P' + opts.currentPage,
+    fg: 'white',
+  };
+}
+
+function buildP100(opts: BuildPageOptions): TeletextRow[] {
+  const core101 = opts.projects.find((p) => p.page === '101');
+  const core102 = opts.projects.find((p) => p.page === '102');
+  const core103 = opts.projects.find((p) => p.page === '103');
+  const totalCount = opts.projects.length;
+
+  const indicator = getHeaderIndicator(opts);
+  const header = buildHeaderRow({
+    indicatorText: indicator.text,
+    indicatorFg: indicator.fg,
+    currentPage: '100',
+    clock: opts.clock,
+    onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
+  });
+
+  const makeBannerSixelRow = (r0: string, r1: string, r2: string): TeletextRow =>
+    compileTeletextRow([
+      ttx.mosaic('blue'),
+      ttx.newBg(),
+      ttx.mosaic('cyan'),
+      ttx.sixels([SIXEL_LEFT]),
+      ttx.mosaic('yellow'),
+      ttx.sixels(bitmapToSixelMasks(r0, r1, r2)),
+      ttx.mosaic('cyan'),
+      ttx.sixels([SIXEL_RIGHT]),
+      ttx.blackBg(),
+    ]);
+
+  const bannerRow1 = makeBannerSixelRow(
+    TEASTOP_BANNER_PIXELS[0],
+    TEASTOP_BANNER_PIXELS[1],
+    TEASTOP_BANNER_PIXELS[2]
+  );
+  const bannerRow2 = makeBannerSixelRow(
+    TEASTOP_BANNER_PIXELS[3],
+    TEASTOP_BANNER_PIXELS[4],
+    TEASTOP_BANNER_PIXELS[5]
+  );
+  const bannerRow3 = makeBannerSixelRow(
+    TEASTOP_BANNER_PIXELS[6],
+    TEASTOP_BANNER_PIXELS[7],
+    TEASTOP_BANNER_PIXELS[8]
+  );
+  const bannerSub = compileTeletextRow([
+    ttx.alpha('blue'),
+    ttx.newBg(),
+    ttx.mosaic('cyan'),
+    ttx.sixels([SIXEL_LEFT]),
+    ttx.alpha('white'),
+    ttx.text(centerText('TELETEXT UTILITIES & INDEX', 32)),
+    ttx.mosaic('cyan'),
+    ttx.sixels([SIXEL_RIGHT]),
+    ttx.blackBg(),
+  ]);
+
+  const fastext = buildFastextRow([
+    {
+      label: core101?.title.slice(0, 7) ?? 'Bridger',
+      fg: 'white',
+      bg: 'red',
+      action: core101?.url
+        ? { type: 'url', url: core101.url }
+        : { type: 'page', page: '101' },
+    },
+    {
+      label: core102?.title.slice(0, 7) ?? 'Muttlee',
+      fg: 'blue',
+      bg: 'green',
+      action: core102?.url
+        ? { type: 'url', url: core102.url }
+        : { type: 'page', page: '102' },
+    },
+    {
+      label: core103?.title.slice(0, 5) ?? 'Quant',
+      fg: 'blue',
+      bg: 'yellow',
+      action: core103?.url
+        ? { type: 'url', url: core103.url }
+        : { type: 'page', page: '103' },
+    },
+    {
+      label: 'How-To',
+      fg: 'blue',
+      bg: 'cyan',
+      action: { type: 'page', page: '201' },
+    },
+  ]);
+
+  return [
+    header,
+    blankRow(),
+    bannerRow1,
+    bannerRow2,
+    bannerRow3,
+    bannerSub,
+    blankRow(),
+    bannerBarRow('100 TELETEXT UTILITIES', 'white', 'red'),
+    indexEntryRow({
+      title: core101?.title ?? 'BRIDGER',
+      desc: core101?.shortDesc ?? 'Service Browser',
+      page: '101',
+      titleColor: 'cyan',
+      actionUrl: core101?.url || undefined,
+    }),
+    indexEntryRow({
+      title: core102?.title ?? 'MUTTLEE',
+      desc: core102?.shortDesc ?? 'Multi-User Editor',
+      page: '102',
+      titleColor: 'cyan',
+      actionUrl: core102?.url || undefined,
+    }),
+    indexEntryRow({
+      title: core103?.title ?? 'QUANT',
+      desc: core103?.shortDesc ?? 'Colour Quantiser',
+      page: '103',
+      titleColor: 'cyan',
+      actionUrl: core103?.url || undefined,
+    }),
+    blankRow(),
+    mosaicDividerRow('cyan'),
+    bannerBarRow('200 GUIDES & RESOURCES', 'yellow', 'blue'),
+    indexEntryRow({
+      title: 'HOW-TO GUIDE',
+      desc: 'View & Create',
+      page: '201',
+      titleColor: 'green',
+    }),
+    indexEntryRow({
+      title: 'OTHER EDITORS',
+      desc: 'External Tools',
+      page: '202',
+      titleColor: 'green',
+    }),
+    indexEntryRow({
+      title: 'COMMUNITY',
+      desc: 'Hubs, Feeds & Chat',
+      page: '203',
+      titleColor: 'green',
+    }),
+    blankRow(),
+    bannerBarRow('300 PROJECT INDEX', 'blue', 'cyan'),
+    indexEntryRow({
+      title: 'ALL PROJECTS',
+      desc: `Browse Index (${totalCount})`,
+      page: '300',
+      titleColor: 'yellow',
+    }),
+    indexEntryRow({
+      title: 'ADD PROJECT',
+      desc: 'Register New Page',
+      page: '301',
+      titleColor: 'yellow',
+    }),
+    blankRow(),
+    textRow(centerText('TYPE 3-DIGIT PAGE OR CLICK ANY LINK', 39), 'green'),
+    fastext,
+  ];
+}
+
+function buildEmblemSuffix(
+  emblem: ReturnType<typeof getProjectEmblem>,
+  rowSlice: [string, string, string]
+): TeletextToken[] {
+  const masks = bitmapToSixelMasks(rowSlice[0], rowSlice[1], rowSlice[2]);
+  if (emblem.bg === 'black') {
+    return [
+      ttx.blackBg(),
+      ttx.mosaic(emblem.fg),
+      emblem.separated ? ttx.separated(true) : ttx.text(' '),
+      ttx.sixels(masks),
+    ];
+  }
+  return [
+    ttx.mosaic(emblem.bg),
+    ttx.newBg(),
+    ttx.mosaic(emblem.fg),
+    ttx.sixels(masks),
+    ttx.blackBg(),
+  ];
+}
+
+function buildProjectDetailPage(
+  project: TeletextProject,
+  opts: BuildPageOptions
+): { rows: TeletextRow[]; totalSubpages: number } {
+  const totalSubpages = 2;
+  const sub = ((opts.subpageIndex % totalSubpages) + totalSubpages) % totalSubpages;
+  const indicator = getHeaderIndicator(opts);
+
+  const header = buildHeaderRow({
+    indicatorText: indicator.text,
+    indicatorFg: indicator.fg,
+    currentPage: project.page,
+    subpageLabel: `${sub + 1}/${totalSubpages}`,
+    clock: opts.clock,
+    onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
+  });
+
+  const body: TeletextRow[] = [];
+
+  if (sub === 0) {
+    const emblem = getProjectEmblem(project);
+    body.push(blankRow());
+    body.push(
+      bannerBarRow(
+        `${project.page} ${project.title} - ${project.shortDesc}`,
+        'yellow',
+        'blue'
+      )
+    );
+    body.push(blankRow());
+
+    // 3-row split: left metadata (cols 0..30) + right 5-col emblem (cols 31..39 incl. control codes)
+    body.push(
+      compileTeletextRow([
+        ttx.alpha('cyan'),
+        ttx.text('TYPE:'),
+        ttx.alpha('white'),
+        ttx.text(fitText(project.category, 6)),
+        ttx.alpha('cyan'),
+        ttx.text('YEAR:'),
+        ttx.alpha('white'),
+        ttx.text(fitText(project.year || '----', 11)),
+        ...buildEmblemSuffix(emblem, [
+          emblem.pixels[0],
+          emblem.pixels[1],
+          emblem.pixels[2],
+        ]),
+      ])
+    );
+    body.push(
+      compileTeletextRow([
+        ttx.text(' '.repeat(31)),
+        ...buildEmblemSuffix(emblem, [
+          emblem.pixels[3],
+          emblem.pixels[4],
+          emblem.pixels[5],
+        ]),
+      ])
+    );
+    body.push(
+      compileTeletextRow([
+        ttx.alpha('green'),
+        ttx.text(fitText('OVERVIEW:', 30)),
+        ...buildEmblemSuffix(emblem, [
+          emblem.pixels[6],
+          emblem.pixels[7],
+          emblem.pixels[8],
+        ]),
+      ])
+    );
+
+    const summaryLines = project.summary.slice(0, 6);
+    for (const line of summaryLines) {
+      body.push(textRow(line, 'white'));
+    }
+    while (body.length < 12) body.push(blankRow());
+
+    body.push(mosaicDividerRow('cyan'));
+    body.push(textRow('PROJECT LINK:', 'cyan'));
+    if (project.url) {
+      const line1 = project.url.slice(0, 38);
+      const line2 = project.url.slice(38, 76);
+      body.push(
+        compileTeletextRow([
+          ttx.alpha('yellow', {
+            action: { type: 'url', url: project.url },
+            ariaLabel: `Open ${project.url}`,
+          }),
+          ttx.text(fitText(line1, 38), {
+            action: { type: 'url', url: project.url },
+            ariaLabel: `Open ${project.url}`,
+          }),
+        ])
+      );
+      if (line2) {
+        body.push(
+          compileTeletextRow([
+            ttx.alpha('yellow', {
+              action: { type: 'url', url: project.url },
+              ariaLabel: `Open ${project.url}`,
+            }),
+            ttx.text(fitText(line2, 38), {
+              action: { type: 'url', url: project.url },
+              ariaLabel: `Open ${project.url}`,
+            }),
+          ])
+        );
+      }
+    } else {
+      body.push(textRow('(NO EXTERNAL URL REGISTERED)', 'cyan'));
+    }
+
+    body.push(blankRow());
+    const canEdit =
+      Boolean(opts.userUid) &&
+      (opts.isAdmin ||
+        (!project.isCore && (!project.authorId || project.authorId === opts.userUid)));
+    const canDelete =
+      Boolean(opts.userUid) &&
+      !project.isCore &&
+      Boolean(project.isCloud) &&
+      (opts.isAdmin || project.authorId === opts.userUid);
+
+    const actionTokens: TeletextToken[] = [];
+    if (project.url) {
+      const openOpts = {
+        action: { type: 'url' as const, url: project.url },
+        ariaLabel: `Open live site for ${project.title}`,
+      };
+      actionTokens.push(
+        ttx.alpha('green'),
+        ttx.newBg(openOpts),
+        ttx.alpha('blue', openOpts),
+        ttx.text('OPEN LIVE ', openOpts),
+        ttx.blackBg()
+      );
+    }
+    if (!opts.userUid) {
+      const signInOpts = {
+        action: { type: 'signIn' as const },
+        ariaLabel: 'Sign in with Google to edit globally',
+      };
+      actionTokens.push(
+        ttx.alpha('cyan'),
+        ttx.newBg(signInOpts),
+        ttx.alpha('blue', signInOpts),
+        ttx.text('SIGN IN TO EDIT ', signInOpts),
+        ttx.blackBg()
+      );
+    } else if (canEdit) {
+      const editOpts = {
+        action: { type: 'edit' as const, page: project.page },
+        ariaLabel: `Edit project ${project.title}`,
+      };
+      actionTokens.push(
+        ttx.alpha('cyan'),
+        ttx.newBg(editOpts),
+        ttx.alpha('blue', editOpts),
+        ttx.text('EDIT ENTRY ', editOpts),
+        ttx.blackBg()
+      );
+      if (canDelete) {
+        const delOpts = {
+          action: { type: 'delete' as const, page: project.page },
+          ariaLabel: `Delete project ${project.title}`,
+        };
+        actionTokens.push(
+          ttx.alpha('red'),
+          ttx.newBg(delOpts),
+          ttx.alpha('white', delOpts),
+          ttx.text('DEL ', delOpts),
+          ttx.blackBg()
+        );
+      }
+    } else {
+      actionTokens.push(
+        ttx.alpha('cyan'),
+        ttx.text(project.isCore ? 'CORE (ADMIN ONLY)' : 'READ ONLY')
+      );
+    }
+    body.push(compileTeletextRow(actionTokens));
+    body.push(blankRow());
+    body.push(
+      textRow('PRESS RIGHT ARROW OR YELLOW FOR 2/2', 'green', 'black', {
+        type: 'subpage',
+        delta: 1,
+      })
+    );
+  } else {
+    body.push(blankRow());
+    body.push(
+      bannerBarRow(`${project.page} ${project.title} - FEATURES`, 'yellow', 'blue')
+    );
+    body.push(blankRow());
+    body.push(textRow('KEY CAPABILITIES & NOTES:', 'cyan'));
+    body.push(blankRow());
+
+    const items =
+      project.highlights.length > 0
+        ? project.highlights
+        : wrapWords(project.summary.join(' '), 36);
+
+    for (const item of items.slice(0, 8)) {
+      body.push(textRow('* ' + item, 'white'));
+      body.push(blankRow());
+    }
+
+    while (body.length < 18) body.push(blankRow());
+    body.push(mosaicDividerRow('cyan'));
+    body.push(blankRow());
+    body.push(
+      textRow('PRESS LEFT ARROW OR YELLOW FOR 1/2', 'green', 'black', {
+        type: 'subpage',
+        delta: -1,
+      })
+    );
+  }
+
+  const sorted = [...opts.projects].sort((a, b) => a.page.localeCompare(b.page));
+  const idx = sorted.findIndex((p) => p.page === project.page);
+  const nextProj = sorted[(idx + 1) % sorted.length];
+
+  const fastext = buildFastextRow([
+    { label: 'P100Idx', fg: 'white', bg: 'red', action: { type: 'page', page: '100' } },
+    {
+      label: nextProj ? `P${nextProj.page}` : 'Dir300',
+      fg: 'blue',
+      bg: 'green',
+      action: { type: 'page', page: nextProj ? nextProj.page : '300' },
+    },
+    { label: `Pg${sub === 0 ? '2/2' : '1/2'}`, fg: 'blue', bg: 'yellow', action: { type: 'subpage', delta: 1 } },
+    { label: 'Dir300', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '300' } },
+  ]);
+
+  return {
+    rows: [header, ...padRowsTo(body, 22), fastext],
+    totalSubpages,
+  };
+}
+
+function buildDirectoryPage(opts: BuildPageOptions): {
+  rows: TeletextRow[];
+  totalSubpages: number;
+} {
+  const q = opts.searchQuery.trim().toLowerCase();
+  const filtered = opts.projects
+    .filter((p) => (opts.categoryFilter === 'ALL' ? true : p.category === opts.categoryFilter))
+    .filter(
+      (p) =>
+        !q ||
+        p.title.toLowerCase().includes(q) ||
+        p.shortDesc.toLowerCase().includes(q) ||
+        p.page.includes(q) ||
+        p.category.toLowerCase().includes(q)
+    )
+    .sort((a, b) => a.page.localeCompare(b.page));
+
+  const perPage = 8;
+  const totalSubpages = Math.max(1, Math.ceil(filtered.length / perPage));
+  const sub = ((opts.subpageIndex % totalSubpages) + totalSubpages) % totalSubpages;
+  const pageItems = filtered.slice(sub * perPage, (sub + 1) * perPage);
+
+  const indicator = getHeaderIndicator(opts);
+  const header = buildHeaderRow({
+    indicatorText: indicator.text,
+    indicatorFg: indicator.fg,
+    currentPage: '300',
+    subpageLabel: `${sub + 1}/${totalSubpages}`,
+    clock: opts.clock,
+    onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
+  });
+
+  const body: TeletextRow[] = [];
+  body.push(blankRow());
+  body.push(
+    bannerBarRow(
+      `300 PROJECT DIRECTORY (${filtered.length} FOUND)`,
+      'blue',
+      'cyan'
+    )
+  );
+  body.push(blankRow());
+
+  const filterTabs: Array<{ label: string; cat: ProjectCategory | 'ALL' }> = [
+    { label: 'ALL', cat: 'ALL' },
+    { label: 'TOOL', cat: 'TOOL' },
+    { label: 'FEED', cat: 'FEED' },
+    { label: 'ART', cat: 'ART' },
+    { label: 'SPEC', cat: 'SPEC' },
+    { label: 'GUIDE', cat: 'GUIDE' },
+  ];
+  const filterTokens: TeletextToken[] = [
+    ttx.alpha('cyan'),
+    ttx.text('CAT:'),
+  ];
+  filterTabs.forEach((tab) => {
+    const active = opts.categoryFilter === tab.cat;
+    const tabOpts = {
+      action: { type: 'filter' as const, category: tab.cat },
+      ariaLabel: `Filter category ${tab.label}`,
+    };
+    if (active) {
+      filterTokens.push(
+        ttx.alpha('yellow'),
+        ttx.newBg(tabOpts),
+        ttx.alpha('blue', tabOpts),
+        ttx.text(tab.label + ' ', tabOpts),
+        ttx.blackBg()
+      );
+    } else {
+      filterTokens.push(
+        ttx.alpha('white', tabOpts),
+        ttx.text(tab.label, tabOpts)
+      );
+    }
+  });
+  body.push(compileTeletextRow(filterTokens));
+
+  body.push(
+    compileTeletextRow([
+      ttx.alpha('green'),
+      ttx.text('FIND:'),
+      ttx.alpha('blue'),
+      ttx.newBg(),
+      ttx.alpha(opts.isSearchActive ? 'white' : 'yellow'),
+      makeInputToken('search', opts.searchQuery, 21, opts.isSearchActive),
+      ttx.text(' '),
+      ttx.blackBg(),
+      ...(opts.searchQuery
+        ? [
+            ttx.alpha('red'),
+            ttx.newBg({
+              action: { type: 'setSearch', value: '' },
+              ariaLabel: 'Clear search',
+            }),
+            ttx.alpha('white', {
+              action: { type: 'setSearch', value: '' },
+              ariaLabel: 'Clear search',
+            }),
+            ttx.text('CLR ', {
+              action: { type: 'setSearch', value: '' },
+              ariaLabel: 'Clear search',
+            }),
+            ttx.blackBg(),
+          ]
+        : [ttx.alpha('cyan'), ttx.text('/KEY')]),
+    ])
+  );
+
+  body.push(mosaicDividerRow('cyan'));
+
+  if (pageItems.length === 0) {
+    body.push(blankRow());
+    body.push(textRow('NO PROJECTS MATCH CURRENT FILTER.', 'yellow'));
+    body.push(blankRow());
+    body.push(
+      compileTeletextRow([
+        ttx.alpha('yellow'),
+        ttx.newBg({ action: { type: 'filter', category: 'ALL' }, ariaLabel: 'Reset filters' }),
+        ttx.alpha('blue', { action: { type: 'filter', category: 'ALL' }, ariaLabel: 'Reset filters' }),
+        ttx.text('RESET FILTER ', { action: { type: 'filter', category: 'ALL' }, ariaLabel: 'Reset filters' }),
+        ttx.blackBg(),
+        ttx.alpha('white'),
+        ttx.text(' OR '),
+        ttx.alpha('green'),
+        ttx.newBg({ action: { type: 'page', page: '301' }, ariaLabel: 'Add new project' }),
+        ttx.alpha('blue', { action: { type: 'page', page: '301' }, ariaLabel: 'Add new project' }),
+        ttx.text('+ ADD PROJECT ', { action: { type: 'page', page: '301' }, ariaLabel: 'Add new project' }),
+        ttx.blackBg(),
+      ])
+    );
+  } else {
+    for (const proj of pageItems) {
+      body.push(
+        indexEntryRow({
+          title: proj.title,
+          desc: proj.shortDesc,
+          page: proj.page,
+          titleColor: proj.isCore ? 'cyan' : 'green',
+        })
+      );
+    }
+  }
+
+  while (body.length < 18) body.push(blankRow());
+  body.push(mosaicDividerRow('cyan'));
+
+  const showSync = Boolean(opts.userUid && opts.isAdmin && opts.hasUnsyncedDefaults);
+  const pad = showSync ? '' : ' ';
+  const addOpts = {
+    action: { type: 'page' as const, page: '301' },
+    ariaLabel: 'Add new project on page 301',
+  };
+  const dirTokens: TeletextToken[] = [
+    ttx.alpha('green'),
+    ttx.newBg(addOpts),
+    ttx.alpha('blue', addOpts),
+    ttx.text('+ ADD P301' + pad, addOpts),
+    ttx.blackBg(),
+  ];
+
+  if (!opts.userUid) {
+    const signOpts = {
+      action: { type: 'signIn' as const },
+      ariaLabel: 'Sign in with Google',
+    };
+    dirTokens.push(
+      ttx.alpha('yellow'),
+      ttx.newBg(signOpts),
+      ttx.alpha('blue', signOpts),
+      ttx.text('SIGN IN (GOOGLE) ', signOpts),
+      ttx.blackBg()
+    );
+  } else {
+    if (showSync) {
+      const syncOpts = {
+        action: { type: 'syncDefaults' as const },
+        ariaLabel: 'Sync default projects to Firestore',
+      };
+      dirTokens.push(
+        ttx.alpha('yellow'),
+        ttx.newBg(syncOpts),
+        ttx.alpha('blue', syncOpts),
+        ttx.text('SYNC CLOUD', syncOpts),
+        ttx.blackBg()
+      );
+    }
+    const outOpts = {
+      action: { type: 'signOut' as const },
+      ariaLabel: 'Sign out',
+    };
+    dirTokens.push(
+      ttx.alpha('red'),
+      ttx.newBg(outOpts),
+      ttx.alpha('white', outOpts),
+      ttx.text('SIGN OUT' + pad, outOpts),
+      ttx.blackBg()
+    );
+  }
+
+  body.push(compileTeletextRow(dirTokens));
+  body.push(blankRow());
+  body.push(
+    textRow(
+      opts.cloudStatusMsg
+        ? opts.cloudStatusMsg
+        : totalSubpages > 1
+          ? `SUBPAGE ${sub + 1}/${totalSubpages} - LEFT/RIGHT OR YELLOW`
+          : 'GLOBAL INDEX - CLICK ANY PROJECT',
+      opts.cloudStatusMsg ? 'yellow' : 'green'
+    )
+  );
+
+  const fastext = buildFastextRow([
+    { label: 'P100Idx', fg: 'white', bg: 'red', action: { type: 'page', page: '100' } },
+    { label: '+ Add', fg: 'blue', bg: 'green', action: { type: 'page', page: '301' } },
+    {
+      label: totalSubpages > 1 ? `Pg${sub + 1}/${totalSubpages}` : 'HowTo',
+      fg: 'blue',
+      bg: 'yellow',
+      action: totalSubpages > 1 ? { type: 'subpage', delta: 1 } : { type: 'page', page: '201' },
+    },
+    { label: 'Brdgr', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '101' } },
+  ]);
+
+  return {
+    rows: [header, ...padRowsTo(body, 22), fastext],
+    totalSubpages,
+  };
+}
+
+function buildFormPage(opts: BuildPageOptions): TeletextRow[] {
+  const f = opts.formState;
+  const indicator = getHeaderIndicator(opts);
+  const header = buildHeaderRow({
+    indicatorText: indicator.text,
+    indicatorFg: indicator.fg,
+    currentPage: '301',
+    clock: opts.clock,
+    onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
+  });
+
+  if (!opts.userUid) {
+    const signOpts = {
+      action: { type: 'signIn' as const },
+      ariaLabel: 'Sign in with Google',
+    };
+    const backOpts = {
+      action: { type: 'page' as const, page: '300' },
+      ariaLabel: 'Back to directory page 300',
+    };
+    const gateBody = padRowsTo(
+      [
+        blankRow(),
+        bannerBarRow('301 GLOBAL CLOUD EDITOR', 'blue', 'green'),
+        blankRow(),
+        textRow('SIGN IN WITH GOOGLE TO SAVE EDITS', 'cyan'),
+        textRow('GLOBALLY FOR ALL VISITORS.', 'cyan'),
+        blankRow(),
+        textRow('* ADMINS CAN EDIT CORE & CUSTOM', 'white'),
+        textRow('  TELETEXT PAGES (101-899).', 'white'),
+        textRow('* CONTRIBUTORS CAN ADD & MANAGE', 'white'),
+        textRow('  THEIR OWN INDEXED PAGES.', 'white'),
+        blankRow(),
+        mosaicDividerRow('cyan'),
+        blankRow(),
+        compileTeletextRow([
+          ttx.alpha('green'),
+          ttx.newBg(signOpts),
+          ttx.alpha('blue', signOpts),
+          ttx.text('SIGN IN WITH GOOGLE ', signOpts),
+          ttx.blackBg(),
+          ttx.alpha('red'),
+          ttx.newBg(backOpts),
+          ttx.alpha('white', backOpts),
+          ttx.text('BACK P300 ', backOpts),
+          ttx.blackBg(),
+        ]),
+        blankRow(),
+        f.errorMsg ? textRow('! ' + f.errorMsg, 'red') : blankRow(),
+      ],
+      22
+    );
+
+    const gateFastext = buildFastextRow([
+      { label: 'Dir300', fg: 'white', bg: 'red', action: { type: 'page', page: '300' } },
+      { label: 'Sign In', fg: 'blue', bg: 'green', action: { type: 'signIn' } },
+      { label: 'HowTo', fg: 'blue', bg: 'yellow', action: { type: 'page', page: '201' } },
+      { label: 'P100', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '100' } },
+    ]);
+
+    return [header, ...gateBody, gateFastext];
+  }
+
+  const body: TeletextRow[] = [];
+  body.push(blankRow());
+  body.push(
+    bannerBarRow(
+      f.mode === 'edit' ? `301 EDIT PROJECT P${f.page}` : '301 REGISTER NEW TELETEXT PROJECT',
+      'blue',
+      'green'
+    )
+  );
+  body.push(blankRow());
+
+  body.push(
+    compileTeletextRow([
+      ttx.alpha('cyan'),
+      ttx.text('PAGE #:'),
+      ...(f.mode === 'edit'
+        ? [ttx.alpha('yellow'), ttx.text(fitText(f.page, 5))]
+        : [
+            ttx.alpha('blue'),
+            ttx.newBg(),
+            ttx.alpha(f.activeField === 'page' ? 'white' : 'yellow'),
+            makeInputToken('page', f.page, 3, f.activeField === 'page'),
+            ttx.text(' '),
+            ttx.blackBg(),
+          ]),
+      ttx.alpha('cyan'),
+      ttx.text('YEAR:'),
+      ttx.alpha('blue'),
+      ttx.newBg(),
+      ttx.alpha(f.activeField === 'year' ? 'white' : 'yellow'),
+      makeInputToken('year', f.year, 4, f.activeField === 'year'),
+      ttx.text(' '),
+      ttx.blackBg(),
+    ])
+  );
+  body.push(blankRow());
+
+  body.push(
+    compileTeletextRow([
+      ttx.alpha('cyan'),
+      ttx.text('TITLE :'),
+      ttx.alpha('blue'),
+      ttx.newBg(),
+      ttx.alpha(f.activeField === 'title' ? 'white' : 'yellow'),
+      makeInputToken('title', f.title, 14, f.activeField === 'title'),
+      ttx.text(' '),
+      ttx.blackBg(),
+      ttx.alpha('cyan'),
+      ttx.text('(MAX 14)'),
+    ])
+  );
+  body.push(blankRow());
+
+  body.push(
+    compileTeletextRow([
+      ttx.alpha('cyan'),
+      ttx.text('TAG   :'),
+      ttx.alpha('blue'),
+      ttx.newBg(),
+      ttx.alpha(f.activeField === 'shortDesc' ? 'white' : 'yellow'),
+      makeInputToken('shortDesc', f.shortDesc, 18, f.activeField === 'shortDesc'),
+      ttx.text(' '),
+      ttx.blackBg(),
+    ])
+  );
+  body.push(blankRow());
+
+  const catTokens: TeletextToken[] = [
+    ttx.alpha('cyan'),
+    ttx.text('TYPE  :'),
+  ];
+  CATEGORIES.forEach((cat) => {
+    const selected = f.category === cat;
+    const catOpts = {
+      action: { type: 'selectCategory' as const, category: cat },
+      ariaLabel: `Select category ${cat}`,
+    };
+    if (selected) {
+      catTokens.push(
+        ttx.alpha('yellow'),
+        ttx.newBg(catOpts),
+        ttx.alpha('blue', catOpts),
+        ttx.text(cat + ' ', catOpts),
+        ttx.blackBg()
+      );
+    } else {
+      catTokens.push(
+        ttx.alpha('white', catOpts),
+        ttx.text(cat, catOpts)
+      );
+    }
+  });
+  body.push(compileTeletextRow(catTokens));
+  body.push(blankRow());
+
+  body.push(
+    compileTeletextRow([
+      ttx.alpha('cyan'),
+      ttx.text('URL :'),
+      ttx.alpha('blue'),
+      ttx.newBg(),
+      ttx.alpha(f.activeField === 'url' ? 'white' : 'yellow'),
+      makeInputToken('url', f.url, 29, f.activeField === 'url', 64),
+      ttx.text(' '),
+      ttx.blackBg(),
+    ])
+  );
+  body.push(blankRow());
+
+  body.push(textRow('SUMMARY NOTES (CLICK TO TYPE):', 'cyan'));
+  const noteLine1 = f.notes.slice(0, 34);
+  const noteLine2 = f.notes.slice(34, 68);
+  const isNotes = f.activeField === 'notes';
+  const notesCursor = Math.min(f.notes.length, 67);
+  body.push(
+    compileTeletextRow([
+      ttx.alpha('blue'),
+      ttx.newBg(),
+      ttx.alpha(isNotes ? 'white' : 'yellow'),
+      ttx.text(fitText(noteLine1, 34, isNotes ? ' ' : '.') + ' ', {
+        action: { type: 'focusField', fieldId: 'notes' },
+        inputField: {
+          id: 'notes',
+          value: f.notes,
+          maxLength: 68,
+          active: isNotes,
+          cursorIndex: isNotes && notesCursor < 34 ? notesCursor : undefined,
+        },
+      }),
+      ttx.blackBg(),
+    ])
+  );
+  body.push(
+    compileTeletextRow([
+      ttx.alpha('blue'),
+      ttx.newBg(),
+      ttx.alpha(isNotes ? 'white' : 'yellow'),
+      ttx.text(fitText(noteLine2, 34, isNotes ? ' ' : '.') + ' ', {
+        action: { type: 'focusField', fieldId: 'notes' },
+        inputField: {
+          id: 'notes',
+          value: f.notes,
+          maxLength: 68,
+          active: false,
+          cursorIndex: isNotes && notesCursor >= 34 ? notesCursor - 34 : undefined,
+        },
+      }),
+      ttx.blackBg(),
+    ])
+  );
+
+  body.push(blankRow());
+  if (opts.isSaving) {
+    body.push(textRow('SAVING TO CLOUD...', 'yellow'));
+  } else if (f.errorMsg) {
+    body.push(textRow('! ' + f.errorMsg, 'red'));
+  } else {
+    body.push(textRow('EDITS SAVE GLOBALLY TO CLOUD', 'cyan'));
+  }
+  body.push(blankRow());
+
+  const saveOpts = {
+    action: { type: 'submitForm' as const },
+    ariaLabel: 'Save project',
+  };
+  const cancelOpts = {
+    action: { type: 'cancelForm' as const },
+    ariaLabel: 'Cancel form',
+  };
+  body.push(
+    compileTeletextRow([
+      ttx.alpha('green'),
+      ttx.newBg(saveOpts),
+      ttx.alpha('blue', saveOpts),
+      ttx.text(opts.isSaving ? 'SAVING...    ' : 'SAVE PROJECT ', saveOpts),
+      ttx.blackBg(),
+      ttx.alpha('red'),
+      ttx.newBg(cancelOpts),
+      ttx.alpha('white', cancelOpts),
+      ttx.text('CANCEL ', cancelOpts),
+      ttx.blackBg(),
+    ])
+  );
+
+  const fastext = buildFastextRow([
+    { label: 'Cancel', fg: 'white', bg: 'red', action: { type: 'cancelForm' } },
+    { label: 'Save', fg: 'blue', bg: 'green', action: { type: 'submitForm' } },
+    { label: 'P300', fg: 'blue', bg: 'yellow', action: { type: 'page', page: '300' } },
+    { label: 'P100', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '100' } },
+  ]);
+
+  return [header, ...padRowsTo(body, 22), fastext];
+}
+
+function buildNotFoundPage(opts: BuildPageOptions): TeletextRow[] {
+  const indicator = getHeaderIndicator(opts);
+  const header = buildHeaderRow({
+    indicatorText: indicator.text,
+    indicatorFg: indicator.fg,
+    currentPage: opts.currentPage,
+    clock: opts.clock,
+    onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
+  });
+
+  const body = padRowsTo(
+    [
+      blankRow(),
+      bannerBarRow(`P${opts.currentPage} PAGE NOT FOUND`, 'white', 'red'),
+      blankRow(),
+      textRow(`NO SERVICE PAGE AT P${opts.currentPage}.`, 'yellow'),
+      blankRow(),
+      textRow('AVAILABLE MAGAZINES:', 'cyan'),
+      blankRow(),
+      indexEntryRow({ title: 'MAIN INDEX', desc: 'Teastop Home', page: '100', titleColor: 'yellow' }),
+      indexEntryRow({ title: 'BRIDGER', desc: 'Service Browser', page: '101', titleColor: 'cyan' }),
+      indexEntryRow({ title: 'MUTTLEE', desc: 'Multi-User Editor', page: '102', titleColor: 'cyan' }),
+      indexEntryRow({ title: 'QUANT', desc: 'Colour Quantiser', page: '103', titleColor: 'cyan' }),
+      indexEntryRow({ title: 'HOW-TO GUIDE', desc: 'View & Create', page: '201', titleColor: 'green' }),
+      indexEntryRow({ title: 'PROJECT DIR', desc: 'All Projects', page: '300', titleColor: 'yellow' }),
+      indexEntryRow({ title: 'ADD PROJECT', desc: 'Register Entry', page: '301', titleColor: 'yellow' }),
+    ],
+    22
+  );
+
+  const fastext = buildFastextRow([
+    { label: 'P100Idx', fg: 'white', bg: 'red', action: { type: 'page', page: '100' } },
+    { label: 'Bridger', fg: 'blue', bg: 'green', action: { type: 'page', page: '101' } },
+    { label: 'P300', fg: 'blue', bg: 'yellow', action: { type: 'page', page: '300' } },
+    { label: 'How-To', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '201' } },
+  ]);
+
+  return [header, ...body, fastext];
+}
+
+export function buildTeletextScreen(opts: BuildPageOptions): {
+  rows: TeletextRow[];
+  totalSubpages: number;
+} {
+  if (opts.currentPage === '100') {
+    return { rows: buildP100(opts), totalSubpages: 1 };
+  }
+
+  if (opts.currentPage === '300') {
+    return buildDirectoryPage(opts);
+  }
+
+  if (opts.currentPage === '301') {
+    return { rows: buildFormPage(opts), totalSubpages: 1 };
+  }
+
+  const guide = GUIDE_PAGES[opts.currentPage];
+  if (guide) {
+    const totalSubpages = guide.subpages.length;
+    const sub = ((opts.subpageIndex % totalSubpages) + totalSubpages) % totalSubpages;
+    const indicator = getHeaderIndicator(opts);
+    const header = buildHeaderRow({
+      indicatorText: indicator.text,
+      indicatorFg: indicator.fg,
+      currentPage: guide.page,
+      subpageLabel: totalSubpages > 1 ? `${sub + 1}/${totalSubpages}` : undefined,
+      clock: opts.clock,
+      onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
+    });
+    const fastext = buildFastextRow(guide.fastext);
+    return {
+      rows: [header, ...guide.subpages[sub].rows, fastext],
+      totalSubpages,
+    };
+  }
+
+  const project = opts.projects.find((p) => p.page === opts.currentPage);
+  if (project) {
+    return buildProjectDetailPage(project, opts);
+  }
+
+  return { rows: buildNotFoundPage(opts), totalSubpages: 1 };
+}
