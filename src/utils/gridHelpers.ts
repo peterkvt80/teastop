@@ -523,3 +523,107 @@ export function formatTeletextClock(date: Date): string {
   const ss = String(date.getSeconds()).padStart(2, '0');
   return `${hh}:${mm}/${ss}`;
 }
+
+export interface WrappedLineRange {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/**
+ * Word-wraps text into contiguous index ranges of up to `width` characters each.
+ * Every character index 0..text.length maps cleanly to a line and column.
+ */
+export function layoutNotesLines(text: string, width = 33): WrappedLineRange[] {
+  if (text.length === 0) {
+    return [{ start: 0, end: 0, text: '' }];
+  }
+
+  const lines: WrappedLineRange[] = [];
+  let pos = 0;
+
+  while (pos < text.length) {
+    if (pos + width >= text.length) {
+      lines.push({
+        start: pos,
+        end: text.length,
+        text: text.slice(pos),
+      });
+      break;
+    }
+
+    // Look for the last space within [pos, pos + width - 1] so the break space stays on this line
+    let breakAt = -1;
+    for (let i = pos + width - 1; i > pos; i--) {
+      if (text[i] === ' ') {
+        breakAt = i + 1;
+        break;
+      }
+    }
+
+    if (breakAt === -1 || breakAt <= pos) {
+      // No space found: hard-break at width
+      breakAt = pos + width;
+    }
+
+    lines.push({
+      start: pos,
+      end: breakAt,
+      text: text.slice(pos, breakAt),
+    });
+    pos = breakAt;
+  }
+
+  return lines;
+}
+
+/**
+ * Finds the line index that owns a given caret offset (0..text.length).
+ */
+export function getLineIndexForCaret(
+  lines: WrappedLineRange[],
+  caret: number
+): number {
+  for (let i = 0; i < lines.length; i++) {
+    if (caret < lines[i].end) return i;
+  }
+  return Math.max(0, lines.length - 1);
+}
+
+/**
+ * Computes SAA5050 sixel masks for a vertical scrollbar of `visibleRows` character cells
+ * (3 vertical sub-rows per cell, giving `visibleRows * 3` steps of resolution).
+ */
+export function computeScrollbarMasks(
+  totalLines: number,
+  visibleRows: number,
+  scrollTop: number
+): number[] {
+  const totalSubRows = visibleRows * 3;
+  if (totalLines <= visibleRows) {
+    return Array.from({ length: visibleRows }, () => SIXEL_FULL);
+  }
+
+  const maxScroll = Math.max(1, totalLines - visibleRows);
+  const clampedScroll = Math.max(0, Math.min(scrollTop, maxScroll));
+  const thumbHeight = Math.max(
+    1,
+    Math.min(totalSubRows - 1, Math.round((visibleRows / totalLines) * totalSubRows))
+  );
+  const thumbStart = Math.round(
+    (clampedScroll / maxScroll) * (totalSubRows - thumbHeight)
+  );
+  const thumbEnd = thumbStart + thumbHeight;
+
+  const masks: number[] = [];
+  for (let row = 0; row < visibleRows; row++) {
+    let mask = SIXEL_EMPTY;
+    const base = row * 3;
+    if (base + 0 >= thumbStart && base + 0 < thumbEnd) mask |= SIXEL_TOP;
+    if (base + 1 >= thumbStart && base + 1 < thumbEnd) mask |= SIXEL_MID;
+    if (base + 2 >= thumbStart && base + 2 < thumbEnd) mask |= SIXEL_BOT;
+    masks.push(mask);
+  }
+  return masks;
+}
+

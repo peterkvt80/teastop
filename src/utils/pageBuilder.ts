@@ -14,8 +14,11 @@ import {
   buildHeaderRow,
   centerText,
   compileTeletextRow,
+  computeScrollbarMasks,
   fitText,
+  getLineIndexForCaret,
   indexEntryRow,
+  layoutNotesLines,
   mosaicDividerRow,
   padRowsTo,
   SIXEL_LEFT,
@@ -40,6 +43,13 @@ export interface FormState {
   errorMsg?: string;
 }
 
+export interface Pg2EditState {
+  page: string;
+  lines: string[]; // 8 lines, each up to 38 chars
+  activeField: string; // 'pg2line0' .. 'pg2line7'
+  errorMsg?: string;
+}
+
 export interface BuildPageOptions {
   currentPage: string;
   subpageIndex: number;
@@ -51,6 +61,9 @@ export interface BuildPageOptions {
   categoryFilter: ProjectCategory | 'ALL';
   isSearchActive: boolean;
   formState: FormState;
+  activeCaret?: number;
+  notesScrollTop?: number;
+  pg2Edit?: Pg2EditState | null;
   authReady: boolean;
   userUid: string | null;
   isAdmin: boolean;
@@ -155,18 +168,32 @@ function makeInputToken(
   value: string,
   displayWidth: number,
   active: boolean,
-  maxLength = displayWidth
+  maxLength = displayWidth,
+  caretPos?: number
 ): TeletextToken {
   const clipped = value.slice(0, maxLength);
-  let visible = clipped;
-  let cursorIndex = Math.min(clipped.length, displayWidth - 1);
+  const clampedCaret = Math.max(
+    0,
+    Math.min(typeof caretPos === 'number' ? caretPos : clipped.length, clipped.length)
+  );
 
-  if (active && clipped.length >= displayWidth) {
-    visible = clipped.slice(-(displayWidth - 1));
-    cursorIndex = displayWidth - 1;
+  let start = 0;
+  if (clipped.length > displayWidth) {
+    if (clampedCaret >= clipped.length) {
+      start = clipped.length - displayWidth;
+    } else if (clampedCaret > displayWidth - 1) {
+      start = Math.min(clipped.length - displayWidth, clampedCaret - (displayWidth - 1));
+    }
   }
 
-  const display = fitText(visible, displayWidth, active ? ' ' : '.');
+  const windowText = clipped.slice(start, start + displayWidth);
+  // Always keep a trailing space cell inside the box so full-width values (e.g. 4-digit year)
+  // never hide a digit behind the yellow block cursor when the caret is at the end.
+  const display = fitText(windowText, displayWidth, active ? ' ' : '.') + ' ';
+  const cursorIndex = active
+    ? Math.max(0, Math.min(clampedCaret - start, displayWidth))
+    : undefined;
+
   return ttx.text(display, {
     action: { type: 'focusField', fieldId: id },
     ariaLabel: `Edit ${id}`,
@@ -175,7 +202,9 @@ function makeInputToken(
       value,
       maxLength,
       active,
-      cursorIndex: active ? cursorIndex : undefined,
+      cursorIndex,
+      charOffset: start,
+      mountInput: true,
     },
   });
 }
@@ -571,7 +600,79 @@ function buildProjectDetailPage(
         delta: 1,
       })
     );
-  } else {
+  }
+
+  const isEditingPg2 =
+    sub === 1 && opts.pg2Edit && opts.pg2Edit.page === project.page;
+  const canEditProject =
+    Boolean(opts.userUid) &&
+    (opts.isAdmin ||
+      (!project.isCore && (!project.authorId || project.authorId === opts.userUid)));
+
+  if (sub === 1 && isEditingPg2 && opts.pg2Edit) {
+    const edit = opts.pg2Edit;
+    body.push(blankRow());
+    body.push(
+      bannerBarRow(`${project.page} ${project.title} - EDIT PG2/2`, 'blue', 'green')
+    );
+    body.push(blankRow());
+    body.push(textRow('EDIT WHITE BODY TEXT (UP/DOWN, SAVE):', 'cyan'));
+    body.push(blankRow());
+
+    for (let i = 0; i < 8; i++) {
+      const fieldId = `pg2line${i}`;
+      const lineVal = edit.lines[i] ?? '';
+      const active = edit.activeField === fieldId;
+      body.push(
+        compileTeletextRow([
+          ttx.alpha('blue'),
+          ttx.newBg(),
+          ttx.alpha(active ? 'white' : 'yellow'),
+          makeInputToken(fieldId, lineVal, 36, active, 38, active ? opts.activeCaret : undefined),
+        ])
+      );
+    }
+
+    body.push(blankRow());
+    body.push(textRow('BLANK LINES ARE SKIPPED ON SAVE.', 'cyan'));
+    body.push(blankRow());
+    if (opts.isSaving) {
+      body.push(textRow('SAVING PG2/2 TO CLOUD...', 'yellow'));
+    } else if (edit.errorMsg) {
+      body.push(textRow('! ' + edit.errorMsg, 'red'));
+    } else {
+      body.push(textRow('EDITS SAVE GLOBALLY TO CLOUD', 'green'));
+    }
+    body.push(blankRow());
+
+    const saveOpts = {
+      action: { type: 'savePg2' as const },
+      ariaLabel: 'Save page 2/2 body text',
+    };
+    const cancelOpts = {
+      action: { type: 'cancelPg2' as const },
+      ariaLabel: 'Cancel page 2/2 editing',
+    };
+    body.push(
+      compileTeletextRow([
+        ttx.alpha('green'),
+        ttx.newBg(saveOpts),
+        ttx.alpha('blue', saveOpts),
+        ttx.text(opts.isSaving ? 'SAVING...  ' : 'SAVE PG2/2 ', saveOpts),
+        ttx.blackBg(),
+        ttx.alpha('red'),
+        ttx.newBg(cancelOpts),
+        ttx.alpha('white', cancelOpts),
+        ttx.text('CANCEL ', cancelOpts),
+        ttx.blackBg(),
+      ])
+    );
+
+    body.push(blankRow());
+    body.push(
+      textRow('ENTER: NEXT LINE  ESC: LEAVE FIELD', 'cyan')
+    );
+  } else if (sub === 1) {
     body.push(blankRow());
     body.push(
       bannerBarRow(`${project.page} ${project.title} - FEATURES`, 'yellow', 'blue')
@@ -584,20 +685,57 @@ function buildProjectDetailPage(
       project.highlights.length > 0
         ? project.highlights
         : wrapWords(project.summary.join(' '), 36);
+    const visibleItems = items.slice(0, 8);
+    const spaced = visibleItems.length <= 6;
 
-    for (const item of items.slice(0, 8)) {
+    for (const item of visibleItems) {
       body.push(textRow('* ' + item, 'white'));
-      body.push(blankRow());
+      if (spaced) body.push(blankRow());
     }
 
-    while (body.length < 18) body.push(blankRow());
+    while (body.length < 17) body.push(blankRow());
     body.push(mosaicDividerRow('cyan'));
+
+    const pg2ActionTokens: TeletextToken[] = [];
+    if (!opts.userUid) {
+      const signInOpts = {
+        action: { type: 'signIn' as const },
+        ariaLabel: 'Sign in with Google to edit page 2/2',
+      };
+      pg2ActionTokens.push(
+        ttx.alpha('cyan'),
+        ttx.newBg(signInOpts),
+        ttx.alpha('blue', signInOpts),
+        ttx.text('SIGN IN TO EDIT ', signInOpts),
+        ttx.blackBg()
+      );
+    } else if (canEditProject) {
+      const editPg2Opts = {
+        action: { type: 'editPg2' as const, page: project.page },
+        ariaLabel: `Edit page 2/2 body text for ${project.title}`,
+      };
+      pg2ActionTokens.push(
+        ttx.alpha('cyan'),
+        ttx.newBg(editPg2Opts),
+        ttx.alpha('blue', editPg2Opts),
+        ttx.text('EDIT PG2/2 ', editPg2Opts),
+        ttx.blackBg()
+      );
+    } else {
+      pg2ActionTokens.push(
+        ttx.alpha('cyan'),
+        ttx.text(project.isCore ? 'CORE (ADMIN ONLY)' : 'READ ONLY')
+      );
+    }
+    body.push(compileTeletextRow(pg2ActionTokens));
     body.push(blankRow());
     body.push(
-      textRow('PRESS LEFT ARROW OR YELLOW FOR 1/2', 'green', 'black', {
-        type: 'subpage',
-        delta: -1,
-      })
+      textRow(
+        opts.cloudStatusMsg ? opts.cloudStatusMsg : 'PRESS LEFT ARROW OR YELLOW FOR 1/2',
+        opts.cloudStatusMsg ? 'yellow' : 'green',
+        'black',
+        opts.cloudStatusMsg ? undefined : { type: 'subpage', delta: -1 }
+      )
     );
   }
 
@@ -605,17 +743,24 @@ function buildProjectDetailPage(
   const idx = sorted.findIndex((p) => p.page === project.page);
   const nextProj = sorted[(idx + 1) % sorted.length];
 
-  const fastext = buildFastextRow([
-    { label: 'P100Idx', fg: 'white', bg: 'red', action: { type: 'page', page: '100' } },
-    {
-      label: nextProj ? `P${nextProj.page}` : 'Dir300',
-      fg: 'blue',
-      bg: 'green',
-      action: { type: 'page', page: nextProj ? nextProj.page : '300' },
-    },
-    { label: `Pg${sub === 0 ? '2/2' : '1/2'}`, fg: 'blue', bg: 'yellow', action: { type: 'subpage', delta: 1 } },
-    { label: 'Dir300', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '300' } },
-  ]);
+  const fastext = isEditingPg2
+    ? buildFastextRow([
+        { label: 'Cancel', fg: 'white', bg: 'red', action: { type: 'cancelPg2' } },
+        { label: 'Save', fg: 'blue', bg: 'green', action: { type: 'savePg2' } },
+        { label: 'Pg1/2', fg: 'blue', bg: 'yellow', action: { type: 'subpage', delta: -1 } },
+        { label: 'Dir300', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '300' } },
+      ])
+    : buildFastextRow([
+        { label: 'P100Idx', fg: 'white', bg: 'red', action: { type: 'page', page: '100' } },
+        {
+          label: nextProj ? `P${nextProj.page}` : 'Dir300',
+          fg: 'blue',
+          bg: 'green',
+          action: { type: 'page', page: nextProj ? nextProj.page : '300' },
+        },
+        { label: `Pg${sub === 0 ? '2/2' : '1/2'}`, fg: 'blue', bg: 'yellow', action: { type: 'subpage', delta: 1 } },
+        { label: 'Dir300', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '300' } },
+      ]);
 
   return {
     rows: [header, ...padRowsTo(body, 22), fastext],
@@ -708,8 +853,14 @@ function buildDirectoryPage(opts: BuildPageOptions): {
       ttx.alpha('blue'),
       ttx.newBg(),
       ttx.alpha(opts.isSearchActive ? 'white' : 'yellow'),
-      makeInputToken('search', opts.searchQuery, 21, opts.isSearchActive),
-      ttx.text(' '),
+      makeInputToken(
+        'search',
+        opts.searchQuery,
+        21,
+        opts.isSearchActive,
+        21,
+        opts.isSearchActive ? opts.activeCaret : undefined
+      ),
       ttx.blackBg(),
       ...(opts.searchQuery
         ? [
@@ -938,8 +1089,14 @@ function buildFormPage(opts: BuildPageOptions): TeletextRow[] {
             ttx.alpha('blue'),
             ttx.newBg(),
             ttx.alpha(f.activeField === 'page' ? 'white' : 'yellow'),
-            makeInputToken('page', f.page, 3, f.activeField === 'page'),
-            ttx.text(' '),
+            makeInputToken(
+              'page',
+              f.page,
+              3,
+              f.activeField === 'page',
+              3,
+              f.activeField === 'page' ? opts.activeCaret : undefined
+            ),
             ttx.blackBg(),
           ]),
       ttx.alpha('cyan'),
@@ -947,8 +1104,14 @@ function buildFormPage(opts: BuildPageOptions): TeletextRow[] {
       ttx.alpha('blue'),
       ttx.newBg(),
       ttx.alpha(f.activeField === 'year' ? 'white' : 'yellow'),
-      makeInputToken('year', f.year, 4, f.activeField === 'year'),
-      ttx.text(' '),
+      makeInputToken(
+        'year',
+        f.year,
+        4,
+        f.activeField === 'year',
+        4,
+        f.activeField === 'year' ? opts.activeCaret : undefined
+      ),
       ttx.blackBg(),
     ])
   );
@@ -961,8 +1124,14 @@ function buildFormPage(opts: BuildPageOptions): TeletextRow[] {
       ttx.alpha('blue'),
       ttx.newBg(),
       ttx.alpha(f.activeField === 'title' ? 'white' : 'yellow'),
-      makeInputToken('title', f.title, 14, f.activeField === 'title'),
-      ttx.text(' '),
+      makeInputToken(
+        'title',
+        f.title,
+        14,
+        f.activeField === 'title',
+        14,
+        f.activeField === 'title' ? opts.activeCaret : undefined
+      ),
       ttx.blackBg(),
       ttx.alpha('cyan'),
       ttx.text('(MAX 14)'),
@@ -977,8 +1146,14 @@ function buildFormPage(opts: BuildPageOptions): TeletextRow[] {
       ttx.alpha('blue'),
       ttx.newBg(),
       ttx.alpha(f.activeField === 'shortDesc' ? 'white' : 'yellow'),
-      makeInputToken('shortDesc', f.shortDesc, 18, f.activeField === 'shortDesc'),
-      ttx.text(' '),
+      makeInputToken(
+        'shortDesc',
+        f.shortDesc,
+        18,
+        f.activeField === 'shortDesc',
+        18,
+        f.activeField === 'shortDesc' ? opts.activeCaret : undefined
+      ),
       ttx.blackBg(),
     ])
   );
@@ -1019,54 +1194,120 @@ function buildFormPage(opts: BuildPageOptions): TeletextRow[] {
       ttx.alpha('blue'),
       ttx.newBg(),
       ttx.alpha(f.activeField === 'url' ? 'white' : 'yellow'),
-      makeInputToken('url', f.url, 29, f.activeField === 'url', 64),
-      ttx.text(' '),
+      makeInputToken(
+        'url',
+        f.url,
+        29,
+        f.activeField === 'url',
+        64,
+        f.activeField === 'url' ? opts.activeCaret : undefined
+      ),
       ttx.blackBg(),
     ])
   );
   body.push(blankRow());
 
-  body.push(textRow('SUMMARY NOTES (CLICK TO TYPE):', 'cyan'));
-  const noteLine1 = f.notes.slice(0, 34);
-  const noteLine2 = f.notes.slice(34, 68);
+  const OVERVIEW_WIDTH = 33;
+  const OVERVIEW_VISIBLE_ROWS = 3;
+  const OVERVIEW_MAX_LEN = 216;
+  const noteLines = layoutNotesLines(f.notes, OVERVIEW_WIDTH);
+  const maxNotesScroll = Math.max(0, noteLines.length - OVERVIEW_VISIBLE_ROWS);
+  const notesScrollTop = Math.max(
+    0,
+    Math.min(opts.notesScrollTop ?? 0, maxNotesScroll)
+  );
   const isNotes = f.activeField === 'notes';
-  const notesCursor = Math.min(f.notes.length, 67);
-  body.push(
-    compileTeletextRow([
-      ttx.alpha('blue'),
-      ttx.newBg(),
-      ttx.alpha(isNotes ? 'white' : 'yellow'),
-      ttx.text(fitText(noteLine1, 34, isNotes ? ' ' : '.') + ' ', {
-        action: { type: 'focusField', fieldId: 'notes' },
-        inputField: {
-          id: 'notes',
-          value: f.notes,
-          maxLength: 68,
-          active: isNotes,
-          cursorIndex: isNotes && notesCursor < 34 ? notesCursor : undefined,
-        },
-      }),
-      ttx.blackBg(),
-    ])
+  const notesCursor = Math.max(
+    0,
+    Math.min(
+      isNotes && typeof opts.activeCaret === 'number' ? opts.activeCaret : f.notes.length,
+      f.notes.length
+    )
   );
-  body.push(
-    compileTeletextRow([
-      ttx.alpha('blue'),
-      ttx.newBg(),
-      ttx.alpha(isNotes ? 'white' : 'yellow'),
-      ttx.text(fitText(noteLine2, 34, isNotes ? ' ' : '.') + ' ', {
-        action: { type: 'focusField', fieldId: 'notes' },
-        inputField: {
-          id: 'notes',
-          value: f.notes,
-          maxLength: 68,
-          active: false,
-          cursorIndex: isNotes && notesCursor >= 34 ? notesCursor - 34 : undefined,
-        },
-      }),
-      ttx.blackBg(),
-    ])
+  const activeNoteLineIdx = getLineIndexForCaret(noteLines, notesCursor);
+  const scrollbarMasks = computeScrollbarMasks(
+    noteLines.length,
+    OVERVIEW_VISIBLE_ROWS,
+    notesScrollTop
   );
+
+  if (noteLines.length > OVERVIEW_VISIBLE_ROWS) {
+    const rangeLabel = `L${notesScrollTop + 1}-${Math.min(
+      noteLines.length,
+      notesScrollTop + OVERVIEW_VISIBLE_ROWS
+    )}/${noteLines.length}`;
+    const labelText = fitText('OVERVIEW NOTES:', 38 - rangeLabel.length);
+    body.push(
+      compileTeletextRow([
+        ttx.alpha('cyan'),
+        ttx.text(labelText),
+        ttx.alpha('yellow'),
+        ttx.text(rangeLabel),
+      ])
+    );
+  } else {
+    body.push(textRow('OVERVIEW NOTES (MAX 216):', 'cyan'));
+  }
+
+  for (let visIdx = 0; visIdx < OVERVIEW_VISIBLE_ROWS; visIdx++) {
+    const lineIdx = notesScrollTop + visIdx;
+    const line = noteLines[lineIdx];
+    const lineText = line ? line.text : '';
+    const isLastLine = lineIdx === noteLines.length - 1;
+    const cursorOnThisLine =
+      isNotes && line !== undefined && lineIdx === activeNoteLineIdx;
+    const cursorCol = cursorOnThisLine
+      ? Math.max(0, Math.min(notesCursor - line.start, OVERVIEW_WIDTH))
+      : undefined;
+    const lineOffset = line ? line.start : f.notes.length;
+    const lineMaxCaret = line
+      ? isLastLine
+        ? f.notes.length
+        : Math.max(line.start, line.end - 1)
+      : f.notes.length;
+
+    const scrollDelta = visIdx === 0 ? -1 : visIdx === OVERVIEW_VISIBLE_ROWS - 1 ? 1 : 0;
+    const scrollAction =
+      noteLines.length > OVERVIEW_VISIBLE_ROWS
+        ? {
+            type: 'scrollNotes' as const,
+            delta: scrollDelta !== 0 ? scrollDelta : notesScrollTop >= maxNotesScroll ? -1 : 1,
+          }
+        : undefined;
+    const scrollAria =
+      visIdx === 0
+        ? 'Scroll overview up'
+        : visIdx === OVERVIEW_VISIBLE_ROWS - 1
+          ? 'Scroll overview down'
+          : 'Scroll overview';
+
+    body.push(
+      compileTeletextRow([
+        ttx.alpha('blue'),
+        ttx.newBg(),
+        ttx.alpha(isNotes ? 'white' : 'yellow'),
+        ttx.text(fitText(lineText, OVERVIEW_WIDTH, isNotes ? ' ' : '.') + ' ', {
+          action: { type: 'focusField', fieldId: 'notes' },
+          inputField: {
+            id: 'notes',
+            value: f.notes,
+            maxLength: OVERVIEW_MAX_LEN,
+            active: isNotes,
+            cursorIndex: cursorCol,
+            charOffset: lineOffset,
+            maxCaret: lineMaxCaret,
+            mountInput: visIdx === 0,
+          },
+        }),
+        ttx.mosaic('cyan', { action: scrollAction, ariaLabel: scrollAction ? scrollAria : undefined }),
+        ttx.sixels([scrollbarMasks[visIdx]], {
+          action: scrollAction,
+          ariaLabel: scrollAction ? scrollAria : undefined,
+        }),
+        ttx.blackBg(),
+      ])
+    );
+  }
 
   body.push(blankRow());
   if (opts.isSaving) {

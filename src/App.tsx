@@ -17,8 +17,17 @@ import {
   syncDefaultsToCloud,
 } from './firebase';
 import type { ProjectCategory, TeletextProject, TeletextRun } from './types/teletext';
-import { formatTeletextClock, wrapWords } from './utils/gridHelpers';
-import { buildTeletextScreen, type FormState } from './utils/pageBuilder';
+import {
+  formatTeletextClock,
+  getLineIndexForCaret,
+  layoutNotesLines,
+  wrapWords,
+} from './utils/gridHelpers';
+import { buildTeletextScreen, type FormState, type Pg2EditState } from './utils/pageBuilder';
+
+const OVERVIEW_WIDTH = 33;
+const OVERVIEW_VISIBLE_ROWS = 3;
+const OVERVIEW_MAX_LEN = 216;
 
 function nextAvailablePage(projects: TeletextProject[]): string {
   const used = new Set(projects.map((p) => p.page));
@@ -80,6 +89,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<ProjectCategory | 'ALL'>('ALL');
   const [isSearchActive, setIsSearchActive] = useState<boolean>(false);
+  const [activeCaret, setActiveCaret] = useState<number>(0);
+  const [notesScrollTop, setNotesScrollTop] = useState<number>(0);
+  const [pg2Edit, setPg2Edit] = useState<Pg2EditState | null>(null);
 
   const [formState, setFormState] = useState<FormState>(() => ({
     mode: 'add',
@@ -163,28 +175,30 @@ export default function App() {
       setPageBuffer('');
       setIsPageInputActive(false);
       setIsSearchActive(false);
+      setPg2Edit(null);
       window.location.hash = clean;
 
       if (clean === '301') {
-        setFormState((prev) =>
-          prev.mode === 'edit' && prev.originalPage
-            ? prev
-            : {
-                mode: 'add',
-                page: nextAvailablePage(projects),
-                title: '',
-                shortDesc: '',
-                category: 'TOOL',
-                year: String(new Date().getFullYear()),
-                url: 'https://',
-                notes: '',
-                activeField: 'title',
-                errorMsg: undefined,
-              }
-        );
+        const keepEdit = formState.mode === 'edit' && Boolean(formState.originalPage);
+        if (!keepEdit) {
+          setActiveCaret(0);
+          setNotesScrollTop(0);
+          setFormState({
+            mode: 'add',
+            page: nextAvailablePage(projects),
+            title: '',
+            shortDesc: '',
+            category: 'TOOL',
+            year: String(new Date().getFullYear()),
+            url: 'https://',
+            notes: '',
+            activeField: 'title',
+            errorMsg: undefined,
+          });
+        }
       }
     },
-    [projects]
+    [formState.mode, formState.originalPage, projects]
   );
 
   const commitPageBuffer = useCallback(
@@ -212,6 +226,9 @@ export default function App() {
         categoryFilter,
         isSearchActive,
         formState,
+        activeCaret,
+        notesScrollTop,
+        pg2Edit,
         authReady,
         userUid: user?.uid ?? null,
         isAdmin,
@@ -230,6 +247,9 @@ export default function App() {
       categoryFilter,
       isSearchActive,
       formState,
+      activeCaret,
+      notesScrollTop,
+      pg2Edit,
       authReady,
       user?.uid,
       isAdmin,
@@ -238,6 +258,29 @@ export default function App() {
       hasUnsyncedDefaults,
     ]
   );
+
+  // Auto-cycle subpage carousels every 15 seconds (paused while editing/searching/tuning)
+  useEffect(() => {
+    if (totalSubpages <= 1) return;
+    const isEditingCurrentPg2 = Boolean(pg2Edit && pg2Edit.page === currentPage);
+    if (isEditingCurrentPg2 || isSearchActive || isPageInputActive || pageBuffer.length > 0) {
+      return;
+    }
+
+    const id = window.setTimeout(() => {
+      setSubpageIndex((prev) => (prev + 1) % totalSubpages);
+    }, 15000);
+
+    return () => window.clearTimeout(id);
+  }, [
+    totalSubpages,
+    currentPage,
+    subpageIndex,
+    pg2Edit,
+    isSearchActive,
+    isPageInputActive,
+    pageBuffer.length,
+  ]);
 
   // Global Teletext keyboard navigation
   useEffect(() => {
@@ -413,6 +456,88 @@ export default function App() {
     user,
   ]);
 
+  const handleSavePg2 = useCallback(async () => {
+    if (isSaving || !pg2Edit) return;
+    if (!user || !user.emailVerified) {
+      setPg2Edit((prev) =>
+        prev ? { ...prev, errorMsg: 'VERIFIED GOOGLE SIGN-IN REQUIRED' } : prev
+      );
+      return;
+    }
+
+    const project = projects.find((p) => p.page === pg2Edit.page);
+    if (!project) return;
+
+    const cleanedHighlights = pg2Edit.lines
+      .map((l) => l.trim().slice(0, 38))
+      .filter(Boolean)
+      .slice(0, 8);
+
+    if (cleanedHighlights.length === 0) {
+      setPg2Edit((prev) =>
+        prev ? { ...prev, errorMsg: 'ENTER AT LEAST 1 LINE OF TEXT' } : prev
+      );
+      return;
+    }
+
+    const nextProject: TeletextProject = {
+      ...project,
+      highlights: cleanedHighlights,
+      isPublic: true,
+    };
+
+    const isCreate = !cloudPageSet.has(project.page);
+    setIsSaving(true);
+    try {
+      await saveProjectToCloud(nextProject, {
+        isCreate,
+        uid: user.uid,
+        isAdmin,
+      });
+      setPg2Edit(null);
+      flashStatus(`SAVED P${project.page} PG2/2 GLOBALLY`);
+    } catch (err) {
+      setPg2Edit((prev) =>
+        prev
+          ? {
+              ...prev,
+              errorMsg:
+                err instanceof Error && err.message.includes('Missing or insufficient')
+                  ? 'PERMISSION DENIED BY RULES'
+                  : 'SAVE FAILED - CHECK NETWORK',
+            }
+          : prev
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  }, [cloudPageSet, flashStatus, isAdmin, isSaving, pg2Edit, projects, user]);
+
+  const activeFieldId = useMemo(() => {
+    if (isSearchActive && currentPage === '300') return 'search';
+    if (currentPage === '301' && user) return formState.activeField;
+    if (pg2Edit && pg2Edit.page === currentPage) return pg2Edit.activeField;
+    return '';
+  }, [currentPage, formState.activeField, isSearchActive, pg2Edit, user]);
+
+  const getFieldValueLength = useCallback(
+    (fieldId: string): number => {
+      if (fieldId === 'search') return searchQuery.length;
+      if (fieldId === 'page') return formState.page.length;
+      if (fieldId === 'year') return formState.year.length;
+      if (fieldId === 'title') return formState.title.length;
+      if (fieldId === 'shortDesc') return formState.shortDesc.length;
+      if (fieldId === 'url') return formState.url.length;
+      if (fieldId === 'notes') return formState.notes.length;
+      if (fieldId.startsWith('pg2line') && pg2Edit) {
+        const idx = Number(fieldId.slice(7));
+        return (pg2Edit.lines[idx] ?? '').length;
+      }
+      return 0;
+    },
+    [formState, pg2Edit, searchQuery.length]
+  );
+
   const handleAction = useCallback(
     (action: NonNullable<TeletextRun['action']>) => {
       switch (action.type) {
@@ -423,6 +548,7 @@ export default function App() {
           navigateToPage(action.page);
           break;
         case 'subpage':
+          setPg2Edit(null);
           setSubpageIndex((prev) => prev + action.delta);
           break;
         case 'filter':
@@ -431,6 +557,7 @@ export default function App() {
           break;
         case 'setSearch':
           setSearchQuery(action.value);
+          setActiveCaret(action.value.length);
           setSubpageIndex(0);
           break;
         case 'focusField':
@@ -439,9 +566,69 @@ export default function App() {
             setPageBuffer('');
           } else if (action.fieldId === 'search') {
             setIsSearchActive(true);
+            setActiveCaret(
+              typeof action.caret === 'number' ? action.caret : searchQuery.length
+            );
+          } else if (action.fieldId.startsWith('pg2line')) {
+            setPg2Edit((prev) =>
+              prev ? { ...prev, activeField: action.fieldId, errorMsg: undefined } : prev
+            );
+            setActiveCaret(
+              typeof action.caret === 'number'
+                ? action.caret
+                : getFieldValueLength(action.fieldId)
+            );
           } else {
+            const nextCaret =
+              typeof action.caret === 'number'
+                ? action.caret
+                : getFieldValueLength(action.fieldId);
             setFormState((prev) => ({ ...prev, activeField: action.fieldId }));
+            setActiveCaret(nextCaret);
+            if (action.fieldId === 'notes') {
+              const lines = layoutNotesLines(formState.notes, OVERVIEW_WIDTH);
+              const lineIdx = getLineIndexForCaret(lines, nextCaret);
+              const maxScroll = Math.max(0, lines.length - OVERVIEW_VISIBLE_ROWS);
+              setNotesScrollTop((prev) => {
+                if (lineIdx < prev) return lineIdx;
+                if (lineIdx >= prev + OVERVIEW_VISIBLE_ROWS) {
+                  return Math.min(maxScroll, lineIdx - OVERVIEW_VISIBLE_ROWS + 1);
+                }
+                return Math.min(prev, maxScroll);
+              });
+            }
           }
+          break;
+        case 'scrollNotes': {
+          const lines = layoutNotesLines(formState.notes, OVERVIEW_WIDTH);
+          const maxScroll = Math.max(0, lines.length - OVERVIEW_VISIBLE_ROWS);
+          setNotesScrollTop((prev) =>
+            Math.max(0, Math.min(maxScroll, prev + action.delta))
+          );
+          break;
+        }
+        case 'editPg2': {
+          const proj = projects.find((p) => p.page === action.page);
+          if (!proj) break;
+          const baseLines =
+            proj.highlights.length > 0
+              ? proj.highlights
+              : wrapWords(proj.summary.join(' '), 36);
+          const padded = Array.from({ length: 8 }, (_, idx) => baseLines[idx] ?? '');
+          setPg2Edit({
+            page: proj.page,
+            lines: padded,
+            activeField: 'pg2line0',
+          });
+          setActiveCaret(padded[0].length);
+          setSubpageIndex(1);
+          break;
+        }
+        case 'savePg2':
+          void handleSavePg2();
+          break;
+        case 'cancelPg2':
+          setPg2Edit(null);
           break;
         case 'selectCategory':
           setFormState((prev) => ({ ...prev, category: action.category }));
@@ -497,6 +684,8 @@ export default function App() {
             notes: proj.summary.join(' '),
             activeField: 'title',
           });
+          setActiveCaret(proj.title.length);
+          setNotesScrollTop(0);
           setCurrentPage('301');
           setSubpageIndex(0);
           window.location.hash = '301';
@@ -539,44 +728,179 @@ export default function App() {
       cloudPageSet,
       flashStatus,
       formState.mode,
+      formState.notes,
       formState.originalPage,
+      getFieldValueLength,
       handleSaveForm,
+      handleSavePg2,
       isAdmin,
       navigateToPage,
       projects,
+      searchQuery.length,
       user,
     ]
   );
 
-  const handleInputChange = useCallback((fieldId: string, value: string) => {
-    if (fieldId === 'search') {
-      setSearchQuery(value);
-      setSubpageIndex(0);
-      return;
-    }
-
-    setFormState((prev) => {
-      const next = { ...prev, errorMsg: undefined };
-      if (fieldId === 'page') {
-        next.page = value.replace(/\D/g, '').slice(0, 3);
-      } else if (fieldId === 'year') {
-        next.year = value.replace(/\D/g, '').slice(0, 4);
-      } else if (fieldId === 'title') {
-        next.title = value.slice(0, 14);
-      } else if (fieldId === 'shortDesc') {
-        next.shortDesc = value.slice(0, 18);
-      } else if (fieldId === 'url') {
-        next.url = value.slice(0, 64);
-      } else if (fieldId === 'notes') {
-        next.notes = value.slice(0, 68);
+  const handleInputChange = useCallback(
+    (fieldId: string, value: string, rawCaret: number) => {
+      if (fieldId === 'search') {
+        const clipped = value.slice(0, 21);
+        setSearchQuery(clipped);
+        setActiveCaret(Math.max(0, Math.min(rawCaret, clipped.length)));
+        setSubpageIndex(0);
+        return;
       }
-      return next;
-    });
-  }, []);
+
+      if (fieldId.startsWith('pg2line')) {
+        const idx = Number(fieldId.slice(7));
+        const clipped = value.slice(0, 38);
+        setPg2Edit((prev) => {
+          if (!prev) return prev;
+          const nextLines = [...prev.lines];
+          nextLines[idx] = clipped;
+          return { ...prev, lines: nextLines, errorMsg: undefined };
+        });
+        setActiveCaret(Math.max(0, Math.min(rawCaret, clipped.length)));
+        return;
+      }
+
+      let nextCaret = rawCaret;
+      if (fieldId === 'page') {
+        nextCaret = value.slice(0, rawCaret).replace(/\D/g, '').slice(0, 3).length;
+      } else if (fieldId === 'year') {
+        nextCaret = value.slice(0, rawCaret).replace(/\D/g, '').slice(0, 4).length;
+      } else if (fieldId === 'title') {
+        nextCaret = Math.min(rawCaret, 14);
+      } else if (fieldId === 'shortDesc') {
+        nextCaret = Math.min(rawCaret, 18);
+      } else if (fieldId === 'url') {
+        nextCaret = Math.min(rawCaret, 64);
+      } else if (fieldId === 'notes') {
+        nextCaret = Math.min(rawCaret, OVERVIEW_MAX_LEN);
+      }
+      setActiveCaret(Math.max(0, nextCaret));
+
+      if (fieldId === 'notes') {
+        const clippedNotes = value.slice(0, OVERVIEW_MAX_LEN);
+        const lines = layoutNotesLines(clippedNotes, OVERVIEW_WIDTH);
+        const lineIdx = getLineIndexForCaret(lines, Math.max(0, nextCaret));
+        const maxScroll = Math.max(0, lines.length - OVERVIEW_VISIBLE_ROWS);
+        setNotesScrollTop((prev) => {
+          if (lineIdx < prev) return lineIdx;
+          if (lineIdx >= prev + OVERVIEW_VISIBLE_ROWS) {
+            return Math.min(maxScroll, lineIdx - OVERVIEW_VISIBLE_ROWS + 1);
+          }
+          return Math.min(prev, maxScroll);
+        });
+      }
+
+      setFormState((prev) => {
+        const next = { ...prev, errorMsg: undefined };
+        if (fieldId === 'page') {
+          next.page = value.replace(/\D/g, '').slice(0, 3);
+        } else if (fieldId === 'year') {
+          next.year = value.replace(/\D/g, '').slice(0, 4);
+        } else if (fieldId === 'title') {
+          next.title = value.slice(0, 14);
+        } else if (fieldId === 'shortDesc') {
+          next.shortDesc = value.slice(0, 18);
+        } else if (fieldId === 'url') {
+          next.url = value.slice(0, 64);
+        } else if (fieldId === 'notes') {
+          next.notes = value.slice(0, OVERVIEW_MAX_LEN);
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleInputKeyDown = useCallback(
+    (fieldId: string, key: string, caret: number): boolean => {
+      if (fieldId === 'notes') {
+        if (key === 'ArrowDown' || key === 'ArrowUp') {
+          const lines = layoutNotesLines(formState.notes, OVERVIEW_WIDTH);
+          const curLineIdx = getLineIndexForCaret(lines, caret);
+          const curLine = lines[curLineIdx];
+          const col = curLine ? Math.max(0, caret - curLine.start) : 0;
+          const targetLineIdx =
+            key === 'ArrowDown'
+              ? Math.min(lines.length - 1, curLineIdx + 1)
+              : Math.max(0, curLineIdx - 1);
+          const targetLine = lines[targetLineIdx];
+          const isLastLine = targetLineIdx === lines.length - 1;
+          const maxCol = isLastLine
+            ? targetLine.text.length
+            : Math.max(0, targetLine.end - targetLine.start - 1);
+          const nextCaret = targetLine.start + Math.min(col, maxCol);
+          setActiveCaret(nextCaret);
+          const maxScroll = Math.max(0, lines.length - OVERVIEW_VISIBLE_ROWS);
+          setNotesScrollTop((prev) => {
+            if (targetLineIdx < prev) return targetLineIdx;
+            if (targetLineIdx >= prev + OVERVIEW_VISIBLE_ROWS) {
+              return Math.min(maxScroll, targetLineIdx - OVERVIEW_VISIBLE_ROWS + 1);
+            }
+            return Math.min(prev, maxScroll);
+          });
+          return true;
+        }
+        return false;
+      }
+
+      if (fieldId.startsWith('pg2line') && pg2Edit) {
+        const idx = Number(fieldId.slice(7));
+        const curLen = (pg2Edit.lines[idx] ?? '').length;
+        if (key === 'ArrowDown' && idx < 7) {
+          const nextId = `pg2line${idx + 1}`;
+          const nextLen = (pg2Edit.lines[idx + 1] ?? '').length;
+          setPg2Edit((prev) => (prev ? { ...prev, activeField: nextId } : prev));
+          setActiveCaret(Math.min(caret, nextLen));
+          return true;
+        }
+        if (key === 'ArrowUp' && idx > 0) {
+          const prevId = `pg2line${idx - 1}`;
+          const prevLen = (pg2Edit.lines[idx - 1] ?? '').length;
+          setPg2Edit((prev) => (prev ? { ...prev, activeField: prevId } : prev));
+          setActiveCaret(Math.min(caret, prevLen));
+          return true;
+        }
+        if (key === 'ArrowLeft' && caret === 0 && idx > 0) {
+          const prevId = `pg2line${idx - 1}`;
+          const prevLen = (pg2Edit.lines[idx - 1] ?? '').length;
+          setPg2Edit((prev) => (prev ? { ...prev, activeField: prevId } : prev));
+          setActiveCaret(prevLen);
+          return true;
+        }
+        if (key === 'ArrowRight' && caret >= curLen && idx < 7) {
+          const nextId = `pg2line${idx + 1}`;
+          setPg2Edit((prev) => (prev ? { ...prev, activeField: nextId } : prev));
+          setActiveCaret(0);
+          return true;
+        }
+        if (key === 'Enter') {
+          if (idx < 7) {
+            const nextId = `pg2line${idx + 1}`;
+            setPg2Edit((prev) => (prev ? { ...prev, activeField: nextId } : prev));
+            setActiveCaret(0);
+          } else {
+            void handleSavePg2();
+          }
+          return true;
+        }
+      }
+
+      return false;
+    },
+    [formState.notes, handleSavePg2, pg2Edit]
+  );
 
   const handleInputBlur = useCallback((fieldId: string) => {
     if (fieldId === 'search') {
       setIsSearchActive(false);
+    } else if (fieldId.startsWith('pg2line')) {
+      setPg2Edit((prev) =>
+        prev && prev.activeField === fieldId ? { ...prev, activeField: '' } : prev
+      );
     } else {
       setFormState((prev) =>
         prev.activeField === fieldId ? { ...prev, activeField: '' } : prev
@@ -602,6 +926,32 @@ export default function App() {
         onAction={handleAction}
         onInputChange={handleInputChange}
         onInputBlur={handleInputBlur}
+        onInputKeyDown={handleInputKeyDown}
+        activeField={activeFieldId}
+        activeCaret={activeCaret}
+        onCaretChange={(fieldId, caret) => {
+          if (fieldId === activeFieldId) {
+            setActiveCaret(caret);
+            if (fieldId === 'notes') {
+              const lines = layoutNotesLines(formState.notes, OVERVIEW_WIDTH);
+              const lineIdx = getLineIndexForCaret(lines, caret);
+              const maxScroll = Math.max(0, lines.length - OVERVIEW_VISIBLE_ROWS);
+              setNotesScrollTop((prev) => {
+                if (lineIdx < prev) return lineIdx;
+                if (lineIdx >= prev + OVERVIEW_VISIBLE_ROWS) {
+                  return Math.min(maxScroll, lineIdx - OVERVIEW_VISIBLE_ROWS + 1);
+                }
+                return Math.min(prev, maxScroll);
+              });
+            }
+          }
+        }}
+        onNotesWheel={(deltaY) => {
+          const lines = layoutNotesLines(formState.notes, OVERVIEW_WIDTH);
+          const maxScroll = Math.max(0, lines.length - OVERVIEW_VISIBLE_ROWS);
+          const step = deltaY > 0 ? 1 : -1;
+          setNotesScrollTop((prev) => Math.max(0, Math.min(maxScroll, prev + step)));
+        }}
         onInputSubmit={(fieldId) => {
           if (currentPage === '301' && fieldId === 'notes') {
             void handleSaveForm();

@@ -42,13 +42,17 @@ export interface TeletextRun {
     | { type: 'url'; url: string }
     | { type: 'filter'; category: ProjectCategory | 'ALL' }
     | { type: 'edit'; page: string }
+    | { type: 'editPg2'; page: string }
+    | { type: 'savePg2' }
+    | { type: 'cancelPg2' }
     | { type: 'delete'; page: string }
     | { type: 'syncDefaults' }
     | { type: 'signIn' }
     | { type: 'signOut' }
     | { type: 'submitForm' }
     | { type: 'cancelForm' }
-    | { type: 'focusField'; fieldId: string }
+    | { type: 'focusField'; fieldId: string; caret?: number }
+    | { type: 'scrollNotes'; delta: number }
     | { type: 'selectCategory'; category: ProjectCategory }
     | { type: 'setSearch'; value: string };
   ariaLabel?: string;
@@ -60,6 +64,9 @@ export interface TeletextRun {
     maxLength: number;
     active: boolean;
     cursorIndex?: number;
+    charOffset?: number;
+    maxCaret?: number;
+    mountInput?: boolean;
   };
 }
 

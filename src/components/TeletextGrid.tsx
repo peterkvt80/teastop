@@ -4,9 +4,14 @@ import type { TeletextRow, TeletextRun } from '../types/teletext';
 interface TeletextGridProps {
   rows: TeletextRow[];
   onAction: (action: NonNullable<TeletextRun['action']>) => void;
-  onInputChange: (fieldId: string, value: string) => void;
+  onInputChange: (fieldId: string, value: string, caret: number) => void;
   onInputBlur: (fieldId: string) => void;
   onInputSubmit?: (fieldId: string) => void;
+  onInputKeyDown?: (fieldId: string, key: string, caret: number) => boolean;
+  activeField?: string;
+  activeCaret?: number;
+  onCaretChange?: (fieldId: string, caret: number) => void;
+  onNotesWheel?: (deltaY: number) => void;
   pageInputActive: boolean;
   pageBuffer: string;
   onPageInputChange: (val: string) => void;
@@ -49,12 +54,18 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
   onInputChange,
   onInputBlur,
   onInputSubmit,
+  onInputKeyDown,
+  activeField,
+  activeCaret,
+  onCaretChange,
+  onNotesWheel,
   pageInputActive,
   pageBuffer,
   onPageInputChange,
   onPageInputBlur,
 }) => {
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const skipFocusFieldRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (pageInputActive && inputRefs.current['__page_tune__']) {
@@ -63,18 +74,31 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
   }, [pageInputActive]);
 
   useEffect(() => {
-    for (const row of rows) {
-      for (const run of row) {
-        if (run.inputField?.active) {
-          const el = inputRefs.current[run.inputField.id];
-          if (el && document.activeElement !== el) {
-            el.focus();
-          }
-          return;
+    if (!activeField) return;
+    const el = inputRefs.current[activeField];
+    if (!el) return;
+    if (document.activeElement !== el) {
+      skipFocusFieldRef.current = activeField;
+      el.focus();
+      skipFocusFieldRef.current = null;
+    }
+    if (typeof activeCaret === 'number') {
+      const clamped = Math.max(0, Math.min(activeCaret, el.value.length));
+      if (el.selectionStart !== clamped || el.selectionEnd !== clamped) {
+        try {
+          el.setSelectionRange(clamped, clamped);
+        } catch {
+          // Ignore selection errors on unsupported input states
         }
       }
     }
-  }, [rows]);
+  }, [activeField, activeCaret]);
+
+  const syncCaretFromInput = (fieldId: string, el: HTMLInputElement) => {
+    if (!onCaretChange) return;
+    const pos = el.selectionStart ?? el.value.length;
+    onCaretChange(fieldId, pos);
+  };
 
   const renderCells = (run: TeletextRun, runKey: string) => {
     const fgClass = `fg-${run.fg ?? 'white'}`;
@@ -92,14 +116,50 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
       ));
     }
 
+    const field = run.inputField;
+
     return Array.from(run.text).map((ch, charIdx) => {
-      const isCursor =
-        run.inputField?.active && run.inputField.cursorIndex === charIdx;
+      const isCursor = field?.active && field.cursorIndex === charIdx;
+      const handleCellMouseDown = field
+        ? (e: React.MouseEvent) => {
+            e.preventDefault();
+            const lineEnd =
+              typeof field.maxCaret === 'number'
+                ? Math.min(field.value.length, field.maxCaret)
+                : field.value.length;
+            const targetCaret = Math.max(
+              0,
+              Math.min(lineEnd, (field.charOffset ?? 0) + charIdx)
+            );
+            skipFocusFieldRef.current = field.id;
+            onAction({ type: 'focusField', fieldId: field.id, caret: targetCaret });
+            const el = inputRefs.current[field.id];
+            if (el) {
+              el.focus();
+              try {
+                el.setSelectionRange(targetCaret, targetCaret);
+              } catch {
+                // Ignore selection errors
+              }
+            }
+            skipFocusFieldRef.current = null;
+          }
+        : undefined;
+
       return (
         <span
           key={`${runKey}-${charIdx}`}
           className={`ttx-cell ${isCursor ? 'fg-blue bg-yellow' : `${fgClass} ${bgClass}`}`}
-          aria-hidden={run.action || run.inputField ? 'true' : undefined}
+          onMouseDown={handleCellMouseDown}
+          onWheel={
+            field?.id === 'notes' && onNotesWheel
+              ? (e) => {
+                  e.preventDefault();
+                  onNotesWheel(e.deltaY);
+                }
+              : undefined
+          }
+          aria-hidden={run.action || field ? 'true' : undefined}
         >
           {ch}
         </span>
@@ -152,39 +212,73 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
               // Inline text field rendered inside 40-column grid cells
               if (run.inputField) {
                 const field = run.inputField;
+                const shouldMountInput = field.mountInput !== false;
                 return (
-                  <label
+                  <span
                     key={key}
                     className="contents cursor-text"
-                    aria-label={run.ariaLabel ?? field.id}
-                    onClick={() => {
-                      onAction({ type: 'focusField', fieldId: field.id });
-                      inputRefs.current[field.id]?.focus();
-                    }}
+                    aria-label={shouldMountInput ? run.ariaLabel ?? field.id : undefined}
                   >
-                    <input
-                      ref={(el) => {
-                        inputRefs.current[field.id] = el;
-                      }}
-                      type="text"
-                      maxLength={field.maxLength}
-                      value={field.value}
-                      onFocus={() => onAction({ type: 'focusField', fieldId: field.id })}
-                      onChange={(e) => onInputChange(field.id, e.target.value)}
-                      onBlur={() => onInputBlur(field.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && onInputSubmit) {
-                          e.preventDefault();
-                          onInputSubmit(field.id);
-                        } else if (e.key === 'Escape') {
-                          e.currentTarget.blur();
-                        }
-                      }}
-                      className="sr-only"
-                      aria-label={run.ariaLabel ?? field.id}
-                    />
+                    {shouldMountInput && (
+                      <input
+                        ref={(el) => {
+                          inputRefs.current[field.id] = el;
+                        }}
+                        type="text"
+                        maxLength={field.maxLength}
+                        value={field.value}
+                        onFocus={(e) => {
+                          if (skipFocusFieldRef.current === field.id) return;
+                          const pos = e.currentTarget.selectionStart ?? field.value.length;
+                          if (activeField !== field.id) {
+                            onAction({
+                              type: 'focusField',
+                              fieldId: field.id,
+                              caret: pos,
+                            });
+                          }
+                        }}
+                        onChange={(e) => {
+                          const pos = e.currentTarget.selectionStart ?? e.target.value.length;
+                          onInputChange(field.id, e.target.value, pos);
+                        }}
+                        onBlur={() => onInputBlur(field.id)}
+                        onSelect={(e) => {
+                          if (field.active) {
+                            syncCaretFromInput(field.id, e.currentTarget);
+                          }
+                        }}
+                        onKeyUp={(e) => {
+                          if (
+                            e.key === 'ArrowLeft' ||
+                            e.key === 'ArrowRight' ||
+                            e.key === 'Home' ||
+                            e.key === 'End' ||
+                            e.key === 'Backspace' ||
+                            e.key === 'Delete'
+                          ) {
+                            syncCaretFromInput(field.id, e.currentTarget);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          const caret = e.currentTarget.selectionStart ?? 0;
+                          if (onInputKeyDown && onInputKeyDown(field.id, e.key, caret)) {
+                            e.preventDefault();
+                            return;
+                          }
+                          if (e.key === 'Enter' && onInputSubmit) {
+                            e.preventDefault();
+                            onInputSubmit(field.id);
+                          } else if (e.key === 'Escape') {
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="sr-only"
+                        aria-label={run.ariaLabel ?? field.id}
+                      />
+                    )}
                     {renderCells(run, key)}
-                  </label>
+                  </span>
                 );
               }
 
