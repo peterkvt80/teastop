@@ -15,6 +15,7 @@ import {
   centerText,
   compileTeletextRow,
   computeScrollbarMasks,
+  doubleHeightBannerRows,
   fitText,
   getLineIndexForCaret,
   indexEntryRow,
@@ -434,9 +435,8 @@ function buildProjectDetailPage(
 
   if (sub === 0) {
     const emblem = getProjectEmblem(project);
-    body.push(blankRow());
     body.push(
-      bannerBarRow(
+      ...doubleHeightBannerRows(
         `${project.page} ${project.title} - ${project.shortDesc}`,
         'yellow',
         'blue'
@@ -674,9 +674,8 @@ function buildProjectDetailPage(
       textRow('ENTER: NEXT LINE  ESC: LEAVE FIELD', 'cyan')
     );
   } else if (sub === 1) {
-    body.push(blankRow());
     body.push(
-      bannerBarRow(`${project.page} ${project.title} - FEATURES`, 'yellow', 'blue')
+      ...doubleHeightBannerRows(`${project.page} ${project.title} - FEATURES`, 'yellow', 'blue')
     );
     body.push(blankRow());
     body.push(textRow('KEY CAPABILITIES & NOTES:', 'cyan'));

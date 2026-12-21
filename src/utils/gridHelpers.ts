@@ -47,6 +47,10 @@ export type TeletextToken =
       value: boolean;
     }
   | {
+      op: 'doubleHeight';
+      value: boolean;
+    }
+  | {
       op: 'text';
       text: string;
       action?: TeletextRun['action'];
@@ -97,6 +101,10 @@ export const ttx = {
     op: 'separated',
     value,
   }),
+  doubleHeight: (value: boolean): TeletextToken => ({
+    op: 'doubleHeight',
+    value,
+  }),
   text: (
     text: string,
     opts?: {
@@ -127,10 +135,14 @@ export const ttx = {
  * - alpha/mosaic colour codes: Set-After (consume 1 space in current bg, change fg for next cell)
  * - newBg / blackBg / separated: Set-At (take effect immediately at that cell, consume 1 space)
  */
-export function compileTeletextRow(tokens: TeletextToken[]): TeletextRow {
+export function compileTeletextRow(
+  tokens: TeletextToken[],
+  doubleHeightHalf: 'top' | 'bottom' = 'top'
+): TeletextRow {
   let fg: TeletextFgColor = 'white';
   let bg: TeletextColor = 'black';
   let separated = false;
+  let isDoubleHeight = false;
   const runs: TeletextRun[] = [];
   let remaining = GRID_COLS;
 
@@ -162,6 +174,7 @@ export function compileTeletextRow(tokens: TeletextToken[]): TeletextRow {
           text: ' ',
           fg,
           bg,
+          doubleHeight: isDoubleHeight ? doubleHeightHalf : undefined,
           action: token.action,
           ariaLabel: token.ariaLabel,
           isFastext: token.op === 'alpha' ? token.isFastext : undefined,
@@ -176,6 +189,7 @@ export function compileTeletextRow(tokens: TeletextToken[]): TeletextRow {
           text: ' ',
           fg,
           bg,
+          doubleHeight: isDoubleHeight ? doubleHeightHalf : undefined,
           action: token.action,
           ariaLabel: token.ariaLabel,
           isFastext: token.isFastext,
@@ -189,6 +203,7 @@ export function compileTeletextRow(tokens: TeletextToken[]): TeletextRow {
           text: ' ',
           fg,
           bg,
+          doubleHeight: isDoubleHeight ? doubleHeightHalf : undefined,
           action: token.action,
           ariaLabel: token.ariaLabel,
         });
@@ -204,11 +219,23 @@ export function compileTeletextRow(tokens: TeletextToken[]): TeletextRow {
         });
         break;
       }
+      case 'doubleHeight': {
+        // Set-After: renders 1 space in existing bg, toggles double-height from next column
+        pushRun({
+          text: ' ',
+          fg,
+          bg,
+          doubleHeight: isDoubleHeight ? doubleHeightHalf : undefined,
+        });
+        isDoubleHeight = token.value;
+        break;
+      }
       case 'text': {
         pushRun({
           text: token.text,
           fg,
           bg,
+          doubleHeight: isDoubleHeight ? doubleHeightHalf : undefined,
           action: token.action,
           ariaLabel: token.ariaLabel,
           isFastext: token.isFastext,
@@ -299,6 +326,31 @@ export function bannerBarRow(
     ttx.text(fitText(text, 35) + ' '),
     ttx.blackBg(),
   ]);
+}
+
+/**
+ * Builds a 2-row Level 1 Teletext double-height banner filling rows 1 and 2.
+ * Control code sequence: [col 0: black (alpha bg)] [col 1: bg (newBg)]
+ * [col 2: bg (doubleHeight)] [col 3: bg (alpha fg)] [cols 4..37: 34 text chars]
+ * [col 38: trailing bg space] [col 39: black (blackBg)]
+ */
+export function doubleHeightBannerRows(
+  text: string,
+  fg: TeletextFgColor = 'yellow',
+  bg: TeletextFgColor = 'blue'
+): [TeletextRow, TeletextRow] {
+  const tokens: TeletextToken[] = [
+    ttx.alpha(bg),
+    ttx.newBg(),
+    ttx.doubleHeight(true),
+    ttx.alpha(fg),
+    ttx.text(fitText(text, 34) + ' '),
+    ttx.blackBg(),
+  ];
+  return [
+    compileTeletextRow(tokens, 'top'),
+    compileTeletextRow(tokens, 'bottom'),
+  ];
 }
 
 /**

@@ -74,6 +74,29 @@ body {
   overflow: hidden;
 }
 
+.ttx-dh-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--cell-w);
+  height: var(--cell-h);
+  line-height: var(--cell-h);
+  font-size: var(--ttx-font-size);
+  font-family: 'BedsteadRegular', 'Bedstead', 'Courier New', monospace;
+  font-weight: normal;
+  flex-shrink: 0;
+}
+
+.ttx-dh-top {
+  transform: scaleY(2);
+  transform-origin: top center;
+}
+
+.ttx-dh-bottom {
+  transform: scaleY(2);
+  transform-origin: bottom center;
+}
+
 .ttx-sixel-svg {
   display: block;
   width: 100%;

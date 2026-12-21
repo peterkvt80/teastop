@@ -34,6 +34,7 @@ export interface TeletextRun {
    */
   sixels?: number[];
   separated?: boolean;
+  doubleHeight?: 'top' | 'bottom';
   fg: TeletextFgColor;
   bg: TeletextColor;
   action?:

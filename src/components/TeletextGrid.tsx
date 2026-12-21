@@ -146,6 +146,13 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
           }
         : undefined;
 
+      const dhClass =
+        run.doubleHeight === 'top'
+          ? 'ttx-dh-top'
+          : run.doubleHeight === 'bottom'
+            ? 'ttx-dh-bottom'
+            : null;
+
       return (
         <span
           key={`${runKey}-${charIdx}`}
@@ -159,9 +166,15 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
                 }
               : undefined
           }
-          aria-hidden={run.action || field ? 'true' : undefined}
+          aria-hidden={
+            run.action || field || run.doubleHeight === 'bottom' ? 'true' : undefined
+          }
         >
-          {ch}
+          {dhClass ? (
+            <span className={`ttx-dh-glyph ${dhClass}`}>{ch}</span>
+          ) : (
+            ch
+          )}
         </span>
       );
     });
