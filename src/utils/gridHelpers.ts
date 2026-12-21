@@ -627,3 +627,118 @@ export function computeScrollbarMasks(
   return masks;
 }
 
+function tryPlaceSubpageIndexOnRow(
+  row: TeletextRow,
+  label: string,
+  action: TeletextRun['action']
+): TeletextRow | null {
+  const needed = label.length + 1; // 1 spacing alpha code + label chars
+  const flat: Array<{ ch: string; bg: TeletextColor; fg: TeletextFgColor; hasSixel: boolean }> = [];
+
+  for (const run of row) {
+    if (run.sixels) {
+      for (let i = 0; i < run.sixels.length; i++) {
+        flat.push({ ch: ' ', bg: run.bg, fg: run.fg, hasSixel: true });
+      }
+    } else {
+      for (const ch of run.text) {
+        flat.push({ ch, bg: run.bg, fg: run.fg, hasSixel: false });
+      }
+    }
+  }
+
+  let trailingFree = 0;
+  for (let i = flat.length - 1; i >= 0; i--) {
+    const cell = flat[i];
+    if (!cell.hasSixel && cell.ch === ' ' && cell.bg === 'black') {
+      trailingFree++;
+    } else {
+      break;
+    }
+  }
+
+  if (trailingFree < needed) return null;
+
+  const keepCols = GRID_COLS - needed;
+  const kept: TeletextRow = [];
+  let col = 0;
+  let lastFg: TeletextFgColor = 'white';
+
+  for (const run of row) {
+    if (col >= keepCols) break;
+    const len = run.sixels ? run.sixels.length : run.text.length;
+    if (col + len <= keepCols) {
+      kept.push(run);
+      col += len;
+      lastFg = run.fg;
+    } else {
+      const take = keepCols - col;
+      kept.push({
+        ...run,
+        text: run.text.slice(0, take),
+        sixels: run.sixels ? run.sixels.slice(0, take) : undefined,
+      });
+      col = keepCols;
+      lastFg = run.fg;
+    }
+  }
+
+  if (col < keepCols) {
+    kept.push({
+      text: ' '.repeat(keepCols - col),
+      fg: lastFg,
+      bg: 'black',
+    });
+  }
+
+  const ariaLabel = `Subpage ${label} - click for next subpage`;
+  kept.push({
+    text: ' ',
+    fg: lastFg,
+    bg: 'black',
+    action,
+    ariaLabel,
+  });
+  kept.push({
+    text: label,
+    fg: 'yellow',
+    bg: 'black',
+    action,
+    ariaLabel,
+  });
+
+  return kept;
+}
+
+/**
+ * Places a right-aligned subpage index (e.g. "1/2", "2/3") on the bottom body row
+ * above Fastext, or falls back to a row near the top if the bottom right is occupied.
+ */
+export function withSubpageIndex(
+  bodyRows: TeletextRow[],
+  subpageIdx: number,
+  totalSubpages: number
+): TeletextRow[] {
+  if (totalSubpages <= 1 || bodyRows.length === 0) return bodyRows;
+
+  const sub = ((subpageIdx % totalSubpages) + totalSubpages) % totalSubpages;
+  const label = `${sub + 1}/${totalSubpages}`;
+  const action: TeletextRun['action'] = { type: 'subpage', delta: 1 };
+
+  const candidates = [bodyRows.length - 1, 0, 2, 1].filter(
+    (idx, pos, arr) => idx >= 0 && idx < bodyRows.length && arr.indexOf(idx) === pos
+  );
+
+  for (const rowIdx of candidates) {
+    const updated = tryPlaceSubpageIndexOnRow(bodyRows[rowIdx], label, action);
+    if (updated) {
+      const out = [...bodyRows];
+      out[rowIdx] = updated;
+      return out;
+    }
+  }
+
+  return bodyRows;
+}
+
+

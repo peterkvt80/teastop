@@ -26,6 +26,7 @@ import {
   type TeletextToken,
   textRow,
   ttx,
+  withSubpageIndex,
   wrapWords,
 } from './gridHelpers';
 
@@ -762,8 +763,9 @@ function buildProjectDetailPage(
         { label: 'Dir300', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '300' } },
       ]);
 
+  const pagedBody = withSubpageIndex(padRowsTo(body, 22), sub, totalSubpages);
   return {
-    rows: [header, ...padRowsTo(body, 22), fastext],
+    rows: [header, ...pagedBody, fastext],
     totalSubpages,
   };
 }
@@ -999,8 +1001,9 @@ function buildDirectoryPage(opts: BuildPageOptions): {
     { label: 'Brdgr', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '101' } },
   ]);
 
+  const pagedBody = withSubpageIndex(padRowsTo(body, 22), sub, totalSubpages);
   return {
-    rows: [header, ...padRowsTo(body, 22), fastext],
+    rows: [header, ...pagedBody, fastext],
     totalSubpages,
   };
 }
@@ -1422,8 +1425,9 @@ export function buildTeletextScreen(opts: BuildPageOptions): {
       onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
     });
     const fastext = buildFastextRow(guide.fastext);
+    const pagedBody = withSubpageIndex(guide.subpages[sub].rows, sub, totalSubpages);
     return {
-      rows: [header, ...guide.subpages[sub].rows, fastext],
+      rows: [header, ...pagedBody, fastext],
       totalSubpages,
     };
   }
