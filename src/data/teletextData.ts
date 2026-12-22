@@ -180,7 +180,7 @@ export const GUIDE_PAGES: Record<string, GuidePageDef> = {
       {
         rows: padRowsTo(
           [
-            ...doubleHeightBannerRows('201 HOW-TO: SAA5050 SIXEL GRID', 'yellow', 'blue'),
+            ...doubleHeightBannerRows('HOW-TO: SAA5050 SIXEL GRID', 'yellow', 'blue'),
             blankRow(),
             textRow('LEVEL 1 TELETEXT RESTRICTIONS:', 'cyan'),
             textRow('* 40 COLS X 24 ROWS FIXED GRID', 'white'),
@@ -218,7 +218,7 @@ export const GUIDE_PAGES: Record<string, GuidePageDef> = {
       {
         rows: padRowsTo(
           [
-            ...doubleHeightBannerRows('201 HOW-TO: VIEWING SERVICES', 'yellow', 'blue'),
+            ...doubleHeightBannerRows('HOW-TO: VIEWING SERVICES', 'yellow', 'blue'),
             blankRow(),
             textRow('WAYS TO WATCH TELETEXT TODAY:', 'cyan'),
             blankRow(),
@@ -242,7 +242,7 @@ export const GUIDE_PAGES: Record<string, GuidePageDef> = {
       {
         rows: padRowsTo(
           [
-            ...doubleHeightBannerRows('201 HOW-TO: CREATING PAGES', 'yellow', 'blue'),
+            ...doubleHeightBannerRows('HOW-TO: CREATING PAGES', 'yellow', 'blue'),
             blankRow(),
             textRow('BUILD YOUR OWN 40X24 PAGES:', 'cyan'),
             blankRow(),
@@ -279,7 +279,7 @@ export const GUIDE_PAGES: Record<string, GuidePageDef> = {
       {
         rows: padRowsTo(
           [
-            ...doubleHeightBannerRows('202 OTHER TELETEXT EDITORS', 'yellow', 'blue'),
+            ...doubleHeightBannerRows('OTHER TELETEXT EDITORS', 'yellow', 'blue'),
             blankRow(),
             textRow('EDIT.TF                 WEB / HASH', 'cyan', 'black', {
               type: 'page',
@@ -308,7 +308,7 @@ export const GUIDE_PAGES: Record<string, GuidePageDef> = {
       {
         rows: padRowsTo(
           [
-            ...doubleHeightBannerRows('202 FILE FORMATS & CONVERTERS', 'yellow', 'blue'),
+            ...doubleHeightBannerRows('FILE FORMATS & CONVERTERS', 'yellow', 'blue'),
             blankRow(),
             textRow('.TTI  TEXT TELETEXT FORMAT', 'cyan'),
             textRow(' Human-readable OL,nn lines used', 'white'),
@@ -345,7 +345,7 @@ export const GUIDE_PAGES: Record<string, GuidePageDef> = {
       {
         rows: padRowsTo(
           [
-            ...doubleHeightBannerRows('203 COMMUNITY HUBS & SERVICES', 'yellow', 'blue'),
+            ...doubleHeightBannerRows('COMMUNITY HUBS & SERVICES', 'yellow', 'blue'),
             blankRow(),
             textRow('ACTIVE TELETEXT SERVICES:', 'cyan'),
             blankRow(),
@@ -373,7 +373,7 @@ export const GUIDE_PAGES: Record<string, GuidePageDef> = {
       {
         rows: padRowsTo(
           [
-            ...doubleHeightBannerRows('203 SHARE YOUR TELETEXT WORK', 'yellow', 'blue'),
+            ...doubleHeightBannerRows('SHARE YOUR TELETEXT WORK', 'yellow', 'blue'),
             blankRow(),
             textRow('BUILDING A NEW TELETEXT TOOL,', 'white'),
             textRow('SERVICE FEED, OR ART GALLERY?', 'white'),

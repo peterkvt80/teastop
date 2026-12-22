@@ -17,6 +17,26 @@ export const SIXEL_LEFT = 0b010101;
 export const SIXEL_RIGHT = 0b101010;
 export const SIXEL_FULL = 0b111111;
 
+const ALPHA_CODE: Record<TeletextFgColor, number> = {
+  red: 0x01,
+  green: 0x02,
+  yellow: 0x03,
+  blue: 0x04,
+  magenta: 0x05,
+  cyan: 0x06,
+  white: 0x07,
+};
+
+const MOSAIC_CODE: Record<TeletextFgColor, number> = {
+  red: 0x11,
+  green: 0x12,
+  yellow: 0x13,
+  blue: 0x14,
+  magenta: 0x15,
+  cyan: 0x16,
+  white: 0x17,
+};
+
 export type TeletextToken =
   | {
       op: 'alpha';
@@ -174,6 +194,7 @@ export function compileTeletextRow(
           text: ' ',
           fg,
           bg,
+          code: token.op === 'alpha' ? ALPHA_CODE[token.fg] : MOSAIC_CODE[token.fg],
           doubleHeight: isDoubleHeight ? doubleHeightHalf : undefined,
           action: token.action,
           ariaLabel: token.ariaLabel,
@@ -189,6 +210,7 @@ export function compileTeletextRow(
           text: ' ',
           fg,
           bg,
+          code: 0x1d,
           doubleHeight: isDoubleHeight ? doubleHeightHalf : undefined,
           action: token.action,
           ariaLabel: token.ariaLabel,
@@ -203,6 +225,7 @@ export function compileTeletextRow(
           text: ' ',
           fg,
           bg,
+          code: 0x1c,
           doubleHeight: isDoubleHeight ? doubleHeightHalf : undefined,
           action: token.action,
           ariaLabel: token.ariaLabel,
@@ -216,6 +239,7 @@ export function compileTeletextRow(
           text: ' ',
           fg,
           bg,
+          code: token.value ? 0x1a : 0x19,
         });
         break;
       }
@@ -225,6 +249,7 @@ export function compileTeletextRow(
           text: ' ',
           fg,
           bg,
+          code: token.value ? 0x0d : 0x0c,
           doubleHeight: isDoubleHeight ? doubleHeightHalf : undefined,
         });
         isDoubleHeight = token.value;
@@ -467,17 +492,26 @@ export function buildHeaderRow(opts: {
   onClickIndicatorAction: TeletextRun['action'];
 }): TeletextRow {
   // Cols 0..7 (8 chars): reserved page number / tuner indicator.
-  // White starts directly in col 0; coloured text uses 1 alpha code + 7 chars = 8 cols.
-  const indicatorOpts = {
+  // Cols 0..3 (P100, 1-indexed cols 1..4) highlight and prompt export to ZXNet editor.
+  // Remaining cols up to col 7 keep the __page_tune__ focus target.
+  const exportOpts = {
+    action: { type: 'promptExport' as const },
+    ariaLabel: 'Export current page to ZXNet editor',
+  };
+  const tuneOpts = {
     action: opts.onClickIndicatorAction,
     ariaLabel: 'Enter 3-digit page number or return to P100',
   };
   const indicatorTokens: TeletextToken[] =
     opts.indicatorFg === 'white'
-      ? [ttx.text(fitText(opts.indicatorText, 8), indicatorOpts)]
+      ? [
+          ttx.text(fitText(opts.indicatorText, 4), exportOpts),
+          ttx.text('    ', tuneOpts),
+        ]
       : [
-          ttx.alpha(opts.indicatorFg, indicatorOpts),
-          ttx.text(fitText(opts.indicatorText, 7), indicatorOpts),
+          ttx.alpha(opts.indicatorFg, exportOpts),
+          ttx.text(fitText(opts.indicatorText, 4), exportOpts),
+          ttx.text('   ', tuneOpts),
         ];
 
   // Cols 8..39 (32 chars): caption starts at col 8:
@@ -748,6 +782,7 @@ function tryPlaceSubpageIndexOnRow(
     text: ' ',
     fg: lastFg,
     bg: 'black',
+    code: ALPHA_CODE.yellow,
     action,
     ariaLabel,
   });

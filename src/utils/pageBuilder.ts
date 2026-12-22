@@ -437,7 +437,7 @@ function buildProjectDetailPage(
     const emblem = getProjectEmblem(project);
     body.push(
       ...doubleHeightBannerRows(
-        `${project.page} ${project.title} - ${project.shortDesc}`,
+        `${project.title} - ${project.shortDesc}`,
         'yellow',
         'blue'
       )
@@ -614,7 +614,7 @@ function buildProjectDetailPage(
     const edit = opts.pg2Edit;
     body.push(blankRow());
     body.push(
-      bannerBarRow(`${project.page} ${project.title} - EDIT PG2/2`, 'blue', 'green')
+      bannerBarRow(`${project.title} - EDIT PG2/2`, 'blue', 'green')
     );
     body.push(blankRow());
     body.push(textRow('EDIT WHITE BODY TEXT (UP/DOWN, SAVE):', 'cyan'));
@@ -675,7 +675,7 @@ function buildProjectDetailPage(
     );
   } else if (sub === 1) {
     body.push(
-      ...doubleHeightBannerRows(`${project.page} ${project.title} - FEATURES`, 'yellow', 'blue')
+      ...doubleHeightBannerRows(`${project.title} - FEATURES`, 'yellow', 'blue')
     );
     body.push(blankRow());
     body.push(textRow('KEY CAPABILITIES & NOTES:', 'cyan'));
@@ -805,7 +805,7 @@ function buildDirectoryPage(opts: BuildPageOptions): {
   body.push(blankRow());
   body.push(
     bannerBarRow(
-      `300 PROJECT DIRECTORY (${filtered.length} FOUND)`,
+      `PROJECT DIRECTORY (${filtered.length} FOUND)`,
       'blue',
       'cyan'
     )
@@ -1030,7 +1030,7 @@ function buildFormPage(opts: BuildPageOptions): TeletextRow[] {
     const gateBody = padRowsTo(
       [
         blankRow(),
-        bannerBarRow('301 GLOBAL CLOUD EDITOR', 'blue', 'green'),
+        bannerBarRow('GLOBAL CLOUD EDITOR', 'blue', 'green'),
         blankRow(),
         textRow('SIGN IN WITH GOOGLE TO SAVE EDITS', 'cyan'),
         textRow('GLOBALLY FOR ALL VISITORS.', 'cyan'),
@@ -1074,7 +1074,7 @@ function buildFormPage(opts: BuildPageOptions): TeletextRow[] {
   body.push(blankRow());
   body.push(
     bannerBarRow(
-      f.mode === 'edit' ? `301 EDIT PROJECT P${f.page}` : '301 REGISTER NEW TELETEXT PROJECT',
+      f.mode === 'edit' ? `EDIT PROJECT P${f.page}` : 'REGISTER NEW TELETEXT PROJECT',
       'blue',
       'green'
     )
@@ -1367,7 +1367,7 @@ function buildNotFoundPage(opts: BuildPageOptions): TeletextRow[] {
   const body = padRowsTo(
     [
       blankRow(),
-      bannerBarRow(`P${opts.currentPage} PAGE NOT FOUND`, 'white', 'red'),
+      bannerBarRow('PAGE NOT FOUND', 'white', 'red'),
       blankRow(),
       textRow(`NO SERVICE PAGE AT P${opts.currentPage}.`, 'yellow'),
       blankRow(),
@@ -1438,3 +1438,86 @@ export function buildTeletextScreen(opts: BuildPageOptions): {
 
   return { rows: buildNotFoundPage(opts), totalSubpages: 1 };
 }
+
+/**
+ * Overlays a centered 40x24 Level 1 Teletext confirmation prompt asking whether
+ * to open the current page in the ZXNet Teletext Editor in a new tab.
+ */
+export function overlayExportPrompt(
+  rows: TeletextRow[],
+  currentPage: string,
+  zxnetUrl: string
+): TeletextRow[] {
+  const openOpts = {
+    action: { type: 'url' as const, url: zxnetUrl },
+    ariaLabel: `Open P${currentPage} in ZXNet Teletext Editor in a new tab`,
+  };
+  const cancelOpts = {
+    action: { type: 'dismissExport' as const },
+    ariaLabel: 'Cancel export to ZXNet editor',
+  };
+
+  const out = [...rows];
+  // Rows 8..15 (8 rows total): blank top/bottom margin framing a centered blue box (cols 4..35)
+  out[8] = blankRow();
+  out[9] = compileTeletextRow([
+    ttx.text('   '),
+    ttx.alpha('blue'),
+    ttx.newBg(),
+    ttx.text(' '.repeat(31)),
+    ttx.blackBg(),
+  ]);
+  out[10] = compileTeletextRow([
+    ttx.text('   '),
+    ttx.alpha('blue'),
+    ttx.newBg(openOpts),
+    ttx.alpha('yellow', openOpts),
+    ttx.text(centerText(`EXPORT P${currentPage} TO ZXNET?`, 29) + ' ', openOpts),
+    ttx.blackBg(),
+  ]);
+  out[11] = compileTeletextRow([
+    ttx.text('   '),
+    ttx.alpha('blue'),
+    ttx.newBg(openOpts),
+    ttx.alpha('white', openOpts),
+    ttx.text(centerText('CLICK HERE TO OPEN IN NEW TAB', 29) + ' ', openOpts),
+    ttx.blackBg(),
+  ]);
+  out[12] = compileTeletextRow([
+    ttx.text('   '),
+    ttx.alpha('blue'),
+    ttx.newBg(),
+    ttx.text(' '.repeat(31)),
+    ttx.blackBg(),
+  ]);
+  out[13] = compileTeletextRow([
+    ttx.text('   '),
+    ttx.alpha('blue'),
+    ttx.newBg(),
+    ttx.text('  '),
+    ttx.alpha('green'),
+    ttx.newBg(openOpts),
+    ttx.alpha('blue', openOpts),
+    ttx.text('OPEN ZXNET ', openOpts),
+    ttx.alpha('blue'),
+    ttx.newBg(),
+    ttx.alpha('red'),
+    ttx.newBg(cancelOpts),
+    ttx.alpha('white', cancelOpts),
+    ttx.text('CANCEL ', cancelOpts),
+    ttx.alpha('blue'),
+    ttx.newBg(),
+    ttx.text(' '),
+    ttx.blackBg(),
+  ]);
+  out[14] = compileTeletextRow([
+    ttx.text('   '),
+    ttx.alpha('blue'),
+    ttx.newBg(),
+    ttx.text(' '.repeat(31)),
+    ttx.blackBg(),
+  ]);
+  out[15] = blankRow();
+  return out;
+}
+

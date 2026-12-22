@@ -35,6 +35,8 @@ export interface TeletextRun {
   sixels?: number[];
   separated?: boolean;
   doubleHeight?: 'top' | 'bottom';
+  /** Raw Level 1 Teletext 7-bit control code byte (0x01..0x1D) for control-code cells. */
+  code?: number;
   fg: TeletextFgColor;
   bg: TeletextColor;
   action?:
@@ -55,7 +57,9 @@ export interface TeletextRun {
     | { type: 'focusField'; fieldId: string; caret?: number }
     | { type: 'scrollNotes'; delta: number }
     | { type: 'selectCategory'; category: ProjectCategory }
-    | { type: 'setSearch'; value: string };
+    | { type: 'setSearch'; value: string }
+    | { type: 'promptExport' }
+    | { type: 'dismissExport' };
   ariaLabel?: string;
   isFastext?: boolean;
   inputField?: {

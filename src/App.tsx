@@ -23,7 +23,13 @@ import {
   layoutNotesLines,
   wrapWords,
 } from './utils/gridHelpers';
-import { buildTeletextScreen, type FormState, type Pg2EditState } from './utils/pageBuilder';
+import {
+  buildTeletextScreen,
+  overlayExportPrompt,
+  type FormState,
+  type Pg2EditState,
+} from './utils/pageBuilder';
+import { buildZxnetEditorUrl } from './utils/zxnetExport';
 
 const OVERVIEW_WIDTH = 33;
 const OVERVIEW_VISIBLE_ROWS = 3;
@@ -92,6 +98,7 @@ export default function App() {
   const [activeCaret, setActiveCaret] = useState<number>(0);
   const [notesScrollTop, setNotesScrollTop] = useState<number>(0);
   const [pg2Edit, setPg2Edit] = useState<Pg2EditState | null>(null);
+  const [exportPromptOpen, setExportPromptOpen] = useState<boolean>(false);
 
   const [formState, setFormState] = useState<FormState>(() => ({
     mode: 'add',
@@ -176,6 +183,7 @@ export default function App() {
       setIsPageInputActive(false);
       setIsSearchActive(false);
       setPg2Edit(null);
+      setExportPromptOpen(false);
       window.location.hash = clean;
 
       if (clean === '301') {
@@ -259,11 +267,27 @@ export default function App() {
     ]
   );
 
-  // Auto-cycle subpage carousels every 15 seconds (paused while editing/searching/tuning)
+  const zxnetUrl = useMemo(
+    () => (exportPromptOpen ? buildZxnetEditorUrl(rows) : ''),
+    [exportPromptOpen, rows]
+  );
+
+  const displayRows = useMemo(
+    () => (exportPromptOpen ? overlayExportPrompt(rows, currentPage, zxnetUrl) : rows),
+    [exportPromptOpen, rows, currentPage, zxnetUrl]
+  );
+
+  // Auto-cycle subpage carousels every 15 seconds (paused while editing/searching/tuning/exporting)
   useEffect(() => {
     if (totalSubpages <= 1) return;
     const isEditingCurrentPg2 = Boolean(pg2Edit && pg2Edit.page === currentPage);
-    if (isEditingCurrentPg2 || isSearchActive || isPageInputActive || pageBuffer.length > 0) {
+    if (
+      isEditingCurrentPg2 ||
+      isSearchActive ||
+      isPageInputActive ||
+      exportPromptOpen ||
+      pageBuffer.length > 0
+    ) {
       return;
     }
 
@@ -279,6 +303,7 @@ export default function App() {
     pg2Edit,
     isSearchActive,
     isPageInputActive,
+    exportPromptOpen,
     pageBuffer.length,
   ]);
 
@@ -315,6 +340,9 @@ export default function App() {
           e.preventDefault();
           setSubpageIndex((prev) => (prev - 1 + totalSubpages) % totalSubpages);
         }
+      } else if (e.key === 'Escape' && exportPromptOpen) {
+        e.preventDefault();
+        setExportPromptOpen(false);
       } else if (e.key === 'Home' || e.key === 'Escape') {
         e.preventDefault();
         setPageBuffer('');
@@ -331,7 +359,14 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [commitPageBuffer, currentPage, navigateToPage, pageBuffer.length, totalSubpages]);
+  }, [
+    commitPageBuffer,
+    currentPage,
+    exportPromptOpen,
+    navigateToPage,
+    pageBuffer.length,
+    totalSubpages,
+  ]);
 
   const handleSaveForm = useCallback(async () => {
     if (isSaving) return;
@@ -720,7 +755,14 @@ export default function App() {
           navigateToPage(returnPage);
           break;
         }
+        case 'promptExport':
+          setExportPromptOpen(true);
+          break;
+        case 'dismissExport':
+          setExportPromptOpen(false);
+          break;
         case 'url':
+          setExportPromptOpen(false);
           break;
       }
     },
@@ -922,7 +964,7 @@ export default function App() {
   return (
     <div className="min-h-dvh w-full flex items-center justify-center bg-[#111111] p-2">
       <TeletextGrid
-        rows={rows}
+        rows={displayRows}
         onAction={handleAction}
         onInputChange={handleInputChange}
         onInputBlur={handleInputBlur}

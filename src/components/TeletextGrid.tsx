@@ -304,6 +304,7 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
                       href={action.url}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={() => onAction(action)}
                       className={`contents cursor-pointer ${
                         run.isFastext ? 'ttx-fastext' : 'ttx-link'
                       }`}
