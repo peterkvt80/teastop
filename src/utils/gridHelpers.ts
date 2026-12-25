@@ -492,26 +492,17 @@ export function buildHeaderRow(opts: {
   onClickIndicatorAction: TeletextRun['action'];
 }): TeletextRow {
   // Cols 0..7 (8 chars): reserved page number / tuner indicator.
-  // Cols 0..3 (P100, 1-indexed cols 1..4) highlight and prompt export to ZXNet editor.
-  // Remaining cols up to col 7 keep the __page_tune__ focus target.
-  const exportOpts = {
-    action: { type: 'promptExport' as const },
-    ariaLabel: 'Export current page to ZXNet editor',
-  };
-  const tuneOpts = {
+  // White starts directly in col 0; coloured text uses 1 alpha code + 7 chars = 8 cols.
+  const indicatorOpts = {
     action: opts.onClickIndicatorAction,
     ariaLabel: 'Enter 3-digit page number or return to P100',
   };
   const indicatorTokens: TeletextToken[] =
     opts.indicatorFg === 'white'
-      ? [
-          ttx.text(fitText(opts.indicatorText, 4), exportOpts),
-          ttx.text('    ', tuneOpts),
-        ]
+      ? [ttx.text(fitText(opts.indicatorText, 8), indicatorOpts)]
       : [
-          ttx.alpha(opts.indicatorFg, exportOpts),
-          ttx.text(fitText(opts.indicatorText, 4), exportOpts),
-          ttx.text('   ', tuneOpts),
+          ttx.alpha(opts.indicatorFg, indicatorOpts),
+          ttx.text(fitText(opts.indicatorText, 7), indicatorOpts),
         ];
 
   // Cols 8..39 (32 chars): caption starts at col 8:

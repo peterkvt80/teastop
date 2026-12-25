@@ -147,6 +147,8 @@ export const SLUG_TO_PAGE: Record<string, string> = {
   community: '203',
   directory: '300',
   add: '301',
+  newsflash: '150',
+  flash: '150',
 };
 
 export interface GuideSubpage {

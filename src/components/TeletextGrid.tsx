@@ -16,6 +16,7 @@ interface TeletextGridProps {
   pageBuffer: string;
   onPageInputChange: (val: string) => void;
   onPageInputBlur: () => void;
+  onLongPress?: () => void;
 }
 
 /**
@@ -63,9 +64,63 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
   pageBuffer,
   onPageInputChange,
   onPageInputBlur,
+  onLongPress,
 }) => {
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const skipFocusFieldRef = useRef<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickRef = useRef<boolean>(false);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartRef.current = null;
+  };
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (!onLongPress) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    clearLongPress();
+    suppressNextClickRef.current = false;
+    longPressStartRef.current = { x: e.clientX, y: e.clientY };
+
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      longPressStartRef.current = null;
+      suppressNextClickRef.current = true;
+      onLongPress();
+    }, 600);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const start = longPressStartRef.current;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (dx * dx + dy * dy > 64) {
+      clearLongPress();
+    }
+  };
+
+  const handleClickCapture = (e: React.MouseEvent<HTMLElement>) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
 
   useEffect(() => {
     if (pageInputActive && inputRefs.current['__page_tune__']) {
@@ -159,7 +214,7 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
           className={`ttx-cell ${isCursor ? 'fg-blue bg-yellow' : `${fgClass} ${bgClass}`}`}
           onMouseDown={handleCellMouseDown}
           onWheel={
-            field?.id === 'notes' && onNotesWheel
+            (field?.id === 'notes' || field?.id === 'newsflash') && onNotesWheel
               ? (e) => {
                   e.preventDefault();
                   onNotesWheel(e.deltaY);
@@ -181,7 +236,18 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
   };
 
   return (
-    <main className="ttx-screen" role="main" aria-label="TEASTOP Teletext 40 by 24 Screen">
+    <main
+      className="ttx-screen"
+      role="main"
+      aria-label="TEASTOP Teletext 40 by 24 Screen"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={clearLongPress}
+      onPointerCancel={clearLongPress}
+      onPointerLeave={clearLongPress}
+      onWheel={clearLongPress}
+      onClickCapture={handleClickCapture}
+    >
       <div className="ttx-grid">
         {rows.map((row, rowIdx) => (
           <div key={rowIdx} className="ttx-row relative">

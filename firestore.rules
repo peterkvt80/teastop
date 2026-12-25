@@ -16,7 +16,7 @@ service cloud.firestore {
     }
 
     function isReservedSystemPage(id) {
-      return id in ['100', '201', '202', '203', '300', '301'];
+      return id in ['100', '150', '201', '202', '203', '300', '301'];
     }
 
     function incoming() {
@@ -93,6 +93,14 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidNewsflash(data) {
+      return data.keys().hasAll(['text', 'updatedAt']) &&
+        data.keys().hasOnly(['text', 'updatedAt']) &&
+        data.text is string &&
+        data.text.size() <= 180 &&
+        data.updatedAt is timestamp;
+    }
+
     match /projects/{projectId} {
       allow get: if isValidPageId(projectId) && (resource == null || existing().isPublic == true);
       allow list: if existing().isPublic == true;
@@ -138,6 +146,26 @@ service cloud.firestore {
           isAdmin() ||
           (existing().authorId == request.auth.uid && existing().isCore == false)
         );
+    }
+
+    match /newsflash/{flashId} {
+      allow get: if isValidId(flashId) && flashId == '150';
+      allow list: if false;
+
+      allow create: if isValidId(flashId) &&
+        flashId == '150' &&
+        isValidNewsflash(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidNewsflash(incoming()) &&
+        isValidId(flashId) &&
+        flashId == '150' &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']);
+
+      allow delete: if isValidId(flashId) &&
+        flashId == '150' &&
+        isAdmin();
     }
 
     match /admins/{adminId} {

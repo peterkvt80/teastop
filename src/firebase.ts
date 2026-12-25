@@ -29,6 +29,11 @@ import type { ProjectCategory, TeletextProject } from './types/teletext';
 
 export const ADMIN_EMAIL = 'peterk.vt80@gmail.com';
 const PROJECTS_COLLECTION = 'projects';
+const NEWSFLASH_COLLECTION = 'newsflash';
+const NEWSFLASH_DOC_ID = '150';
+export const NEWSFLASH_MAX_LEN = 180;
+export const DEFAULT_NEWSFLASH_TEXT =
+  'NEWSFLASH - Click inside this box to type a message for everyone. No login needed.';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -338,3 +343,44 @@ export async function syncDefaultsToCloud(
     handleFirestoreError(error, OperationType.WRITE, PROJECTS_COLLECTION);
   }
 }
+
+export function subscribeNewsflash(
+  onData: (text: string, exists: boolean) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = `${NEWSFLASH_COLLECTION}/${NEWSFLASH_DOC_ID}`;
+  return onSnapshot(
+    doc(db, NEWSFLASH_COLLECTION, NEWSFLASH_DOC_ID),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_NEWSFLASH_TEXT, false);
+        return;
+      }
+      const d = snap.data();
+      const raw = typeof d.text === 'string' ? d.text : '';
+      onData(raw.slice(0, NEWSFLASH_MAX_LEN), true);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveNewsflashToCloud(text: string): Promise<string> {
+  const path = `${NEWSFLASH_COLLECTION}/${NEWSFLASH_DOC_ID}`;
+  const clean = text.replace(/[\r\n]+/g, ' ').slice(0, NEWSFLASH_MAX_LEN);
+  try {
+    await setDoc(doc(db, NEWSFLASH_COLLECTION, NEWSFLASH_DOC_ID), {
+      text: clean,
+      updatedAt: serverTimestamp(),
+    });
+    return clean;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+

@@ -8,11 +8,15 @@ import {
 } from './data/teletextData';
 import {
   checkIsAdmin,
+  DEFAULT_NEWSFLASH_TEXT,
   deleteProjectFromCloud,
+  NEWSFLASH_MAX_LEN,
+  saveNewsflashToCloud,
   saveProjectToCloud,
   signInWithGoogle,
   signOutUser,
   subscribeAuth,
+  subscribeNewsflash,
   subscribePublicProjects,
   syncDefaultsToCloud,
 } from './firebase';
@@ -34,6 +38,8 @@ import { buildZxnetEditorUrl } from './utils/zxnetExport';
 const OVERVIEW_WIDTH = 33;
 const OVERVIEW_VISIBLE_ROWS = 3;
 const OVERVIEW_MAX_LEN = 216;
+const NEWSFLASH_WIDTH = 30;
+const NEWSFLASH_VISIBLE_ROWS = 6;
 
 function nextAvailablePage(projects: TeletextProject[]): string {
   const used = new Set(projects.map((p) => p.page));
@@ -100,6 +106,15 @@ export default function App() {
   const [pg2Edit, setPg2Edit] = useState<Pg2EditState | null>(null);
   const [exportPromptOpen, setExportPromptOpen] = useState<boolean>(false);
 
+  const [newsflashText, setNewsflashText] = useState<string>(DEFAULT_NEWSFLASH_TEXT);
+  const [isNewsflashActive, setIsNewsflashActive] = useState<boolean>(false);
+  const [newsflashScrollTop, setNewsflashScrollTop] = useState<number>(0);
+  const [newsflashStatusMsg, setNewsflashStatusMsg] = useState<string>('CLICK BOX TO TYPE');
+
+  const newsflashDirtyRef = useRef<boolean>(false);
+  const newsflashSyncedRef = useRef<string>(DEFAULT_NEWSFLASH_TEXT);
+  const newsflashSaveTimerRef = useRef<number | null>(null);
+
   const [formState, setFormState] = useState<FormState>(() => ({
     mode: 'add',
     page: nextAvailablePage(DEFAULT_PROJECTS),
@@ -155,6 +170,50 @@ export default function App() {
     return unsub;
   }, [authReady]);
 
+  // Live Firestore subscription for P150 Newsflash only while viewing page 150
+  useEffect(() => {
+    if (currentPage !== '150') return;
+    setNewsflashStatusMsg('LOADING LIVE...');
+    const unsub = subscribeNewsflash(
+      (text) => {
+        newsflashSyncedRef.current = text;
+        if (!newsflashDirtyRef.current) {
+          setNewsflashText(text);
+          setNewsflashStatusMsg('SAVED LIVE');
+        }
+      },
+      () => {
+        setNewsflashStatusMsg('ERROR LOADING');
+      }
+    );
+    return unsub;
+  }, [currentPage]);
+
+  const persistNewsflash = useCallback(async (text: string) => {
+    if (newsflashSaveTimerRef.current !== null) {
+      window.clearTimeout(newsflashSaveTimerRef.current);
+      newsflashSaveTimerRef.current = null;
+    }
+    const clean = text.replace(/[\r\n]+/g, ' ').slice(0, NEWSFLASH_MAX_LEN);
+    setNewsflashStatusMsg('SAVING...');
+    try {
+      const saved = await saveNewsflashToCloud(clean);
+      newsflashSyncedRef.current = saved;
+      newsflashDirtyRef.current = false;
+      setNewsflashStatusMsg('SAVED LIVE');
+    } catch {
+      setNewsflashStatusMsg('ERROR SAVING');
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (newsflashSaveTimerRef.current !== null) {
+        window.clearTimeout(newsflashSaveTimerRef.current);
+      }
+    };
+  }, []);
+
   // Live Teletext clock
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -182,6 +241,7 @@ export default function App() {
       setPageBuffer('');
       setIsPageInputActive(false);
       setIsSearchActive(false);
+      setIsNewsflashActive(false);
       setPg2Edit(null);
       setExportPromptOpen(false);
       window.location.hash = clean;
@@ -243,6 +303,10 @@ export default function App() {
         isSaving,
         cloudStatusMsg,
         hasUnsyncedDefaults,
+        newsflashText,
+        isNewsflashActive,
+        newsflashScrollTop,
+        newsflashStatusMsg,
       }),
     [
       currentPage,
@@ -264,6 +328,10 @@ export default function App() {
       isSaving,
       cloudStatusMsg,
       hasUnsyncedDefaults,
+      newsflashText,
+      isNewsflashActive,
+      newsflashScrollTop,
+      newsflashStatusMsg,
     ]
   );
 
@@ -394,6 +462,7 @@ export default function App() {
 
     if (
       cleanPage === '100' ||
+      cleanPage === '150' ||
       cleanPage === '300' ||
       cleanPage === '301' ||
       Boolean(GUIDE_PAGES[cleanPage])
@@ -550,14 +619,16 @@ export default function App() {
 
   const activeFieldId = useMemo(() => {
     if (isSearchActive && currentPage === '300') return 'search';
+    if (isNewsflashActive && currentPage === '150') return 'newsflash';
     if (currentPage === '301' && user) return formState.activeField;
     if (pg2Edit && pg2Edit.page === currentPage) return pg2Edit.activeField;
     return '';
-  }, [currentPage, formState.activeField, isSearchActive, pg2Edit, user]);
+  }, [currentPage, formState.activeField, isNewsflashActive, isSearchActive, pg2Edit, user]);
 
   const getFieldValueLength = useCallback(
     (fieldId: string): number => {
       if (fieldId === 'search') return searchQuery.length;
+      if (fieldId === 'newsflash') return newsflashText.length;
       if (fieldId === 'page') return formState.page.length;
       if (fieldId === 'year') return formState.year.length;
       if (fieldId === 'title') return formState.title.length;
@@ -570,7 +641,7 @@ export default function App() {
       }
       return 0;
     },
-    [formState, pg2Edit, searchQuery.length]
+    [formState, newsflashText.length, pg2Edit, searchQuery.length]
   );
 
   const handleAction = useCallback(
@@ -604,6 +675,21 @@ export default function App() {
             setActiveCaret(
               typeof action.caret === 'number' ? action.caret : searchQuery.length
             );
+          } else if (action.fieldId === 'newsflash') {
+            const nextCaret =
+              typeof action.caret === 'number' ? action.caret : newsflashText.length;
+            setIsNewsflashActive(true);
+            setActiveCaret(nextCaret);
+            const lines = layoutNotesLines(newsflashText, NEWSFLASH_WIDTH);
+            const lineIdx = getLineIndexForCaret(lines, nextCaret);
+            const maxScroll = Math.max(0, lines.length - NEWSFLASH_VISIBLE_ROWS);
+            setNewsflashScrollTop((prev) => {
+              if (lineIdx < prev) return lineIdx;
+              if (lineIdx >= prev + NEWSFLASH_VISIBLE_ROWS) {
+                return Math.min(maxScroll, lineIdx - NEWSFLASH_VISIBLE_ROWS + 1);
+              }
+              return Math.min(prev, maxScroll);
+            });
           } else if (action.fieldId.startsWith('pg2line')) {
             setPg2Edit((prev) =>
               prev ? { ...prev, activeField: action.fieldId, errorMsg: undefined } : prev
@@ -755,6 +841,16 @@ export default function App() {
           navigateToPage(returnPage);
           break;
         }
+        case 'saveNewsflash':
+          void persistNewsflash(newsflashText);
+          break;
+        case 'clearNewsflash':
+          setNewsflashText('');
+          setActiveCaret(0);
+          setNewsflashScrollTop(0);
+          newsflashDirtyRef.current = true;
+          void persistNewsflash('');
+          break;
         case 'promptExport':
           setExportPromptOpen(true);
           break;
@@ -777,6 +873,8 @@ export default function App() {
       handleSavePg2,
       isAdmin,
       navigateToPage,
+      newsflashText,
+      persistNewsflash,
       projects,
       searchQuery.length,
       user,
@@ -790,6 +888,36 @@ export default function App() {
         setSearchQuery(clipped);
         setActiveCaret(Math.max(0, Math.min(rawCaret, clipped.length)));
         setSubpageIndex(0);
+        return;
+      }
+
+      if (fieldId === 'newsflash') {
+        const clipped = value.replace(/[\r\n]+/g, ' ').slice(0, NEWSFLASH_MAX_LEN);
+        const nextCaret = Math.max(0, Math.min(rawCaret, clipped.length));
+        setNewsflashText(clipped);
+        setActiveCaret(nextCaret);
+        const lines = layoutNotesLines(clipped, NEWSFLASH_WIDTH);
+        const lineIdx = getLineIndexForCaret(lines, nextCaret);
+        const maxScroll = Math.max(0, lines.length - NEWSFLASH_VISIBLE_ROWS);
+        setNewsflashScrollTop((prev) => {
+          if (lineIdx < prev) return lineIdx;
+          if (lineIdx >= prev + NEWSFLASH_VISIBLE_ROWS) {
+            return Math.min(maxScroll, lineIdx - NEWSFLASH_VISIBLE_ROWS + 1);
+          }
+          return Math.min(prev, maxScroll);
+        });
+        newsflashDirtyRef.current = clipped !== newsflashSyncedRef.current;
+        if (newsflashSaveTimerRef.current !== null) {
+          window.clearTimeout(newsflashSaveTimerRef.current);
+        }
+        if (newsflashDirtyRef.current) {
+          setNewsflashStatusMsg('UNSAVED...');
+          newsflashSaveTimerRef.current = window.setTimeout(() => {
+            void persistNewsflash(clipped);
+          }, 1500);
+        } else {
+          setNewsflashStatusMsg('SAVED LIVE');
+        }
         return;
       }
 
@@ -859,6 +987,58 @@ export default function App() {
 
   const handleInputKeyDown = useCallback(
     (fieldId: string, key: string, caret: number): boolean => {
+      if (fieldId === 'newsflash') {
+        if (key === 'ArrowDown' || key === 'ArrowUp') {
+          const lines = layoutNotesLines(newsflashText, NEWSFLASH_WIDTH);
+          const curLineIdx = getLineIndexForCaret(lines, caret);
+          const curLine = lines[curLineIdx];
+          const col = curLine ? Math.max(0, caret - curLine.start) : 0;
+          const targetLineIdx =
+            key === 'ArrowDown'
+              ? Math.min(lines.length - 1, curLineIdx + 1)
+              : Math.max(0, curLineIdx - 1);
+          const targetLine = lines[targetLineIdx];
+          const isLastLine = targetLineIdx === lines.length - 1;
+          const maxCol = isLastLine
+            ? targetLine.text.length
+            : Math.max(0, targetLine.end - targetLine.start - 1);
+          const nextCaret = targetLine.start + Math.min(col, maxCol);
+          setActiveCaret(nextCaret);
+          const maxScroll = Math.max(0, lines.length - NEWSFLASH_VISIBLE_ROWS);
+          setNewsflashScrollTop((prev) => {
+            if (targetLineIdx < prev) return targetLineIdx;
+            if (targetLineIdx >= prev + NEWSFLASH_VISIBLE_ROWS) {
+              return Math.min(maxScroll, targetLineIdx - NEWSFLASH_VISIBLE_ROWS + 1);
+            }
+            return Math.min(prev, maxScroll);
+          });
+          return true;
+        }
+        if (key === 'Enter') {
+          const lines = layoutNotesLines(newsflashText, NEWSFLASH_WIDTH);
+          const curLineIdx = getLineIndexForCaret(lines, caret);
+          if (curLineIdx >= NEWSFLASH_VISIBLE_ROWS - 1) {
+            void persistNewsflash(newsflashText);
+            return true;
+          }
+          const curLine = lines[curLineIdx];
+          const col = curLine ? Math.max(0, caret - curLine.start) : 0;
+          const padCount = Math.max(1, NEWSFLASH_WIDTH - col);
+          if (newsflashText.length + padCount <= NEWSFLASH_MAX_LEN) {
+            const nextText =
+              newsflashText.slice(0, caret) +
+              ' '.repeat(padCount) +
+              newsflashText.slice(caret);
+            const nextCaret = caret + padCount;
+            handleInputChange('newsflash', nextText, nextCaret);
+          } else {
+            void persistNewsflash(newsflashText);
+          }
+          return true;
+        }
+        return false;
+      }
+
       if (fieldId === 'notes') {
         if (key === 'ArrowDown' || key === 'ArrowUp') {
           const lines = layoutNotesLines(formState.notes, OVERVIEW_WIDTH);
@@ -933,22 +1113,30 @@ export default function App() {
 
       return false;
     },
-    [formState.notes, handleSavePg2, pg2Edit]
+    [formState.notes, handleInputChange, handleSavePg2, newsflashText, persistNewsflash, pg2Edit]
   );
 
-  const handleInputBlur = useCallback((fieldId: string) => {
-    if (fieldId === 'search') {
-      setIsSearchActive(false);
-    } else if (fieldId.startsWith('pg2line')) {
-      setPg2Edit((prev) =>
-        prev && prev.activeField === fieldId ? { ...prev, activeField: '' } : prev
-      );
-    } else {
-      setFormState((prev) =>
-        prev.activeField === fieldId ? { ...prev, activeField: '' } : prev
-      );
-    }
-  }, []);
+  const handleInputBlur = useCallback(
+    (fieldId: string) => {
+      if (fieldId === 'search') {
+        setIsSearchActive(false);
+      } else if (fieldId === 'newsflash') {
+        setIsNewsflashActive(false);
+        if (newsflashDirtyRef.current) {
+          void persistNewsflash(newsflashText);
+        }
+      } else if (fieldId.startsWith('pg2line')) {
+        setPg2Edit((prev) =>
+          prev && prev.activeField === fieldId ? { ...prev, activeField: '' } : prev
+        );
+      } else {
+        setFormState((prev) =>
+          prev.activeField === fieldId ? { ...prev, activeField: '' } : prev
+        );
+      }
+    },
+    [newsflashText, persistNewsflash]
+  );
 
   const handlePageInputChange = useCallback(
     (val: string) => {
@@ -985,14 +1173,31 @@ export default function App() {
                 }
                 return Math.min(prev, maxScroll);
               });
+            } else if (fieldId === 'newsflash') {
+              const lines = layoutNotesLines(newsflashText, NEWSFLASH_WIDTH);
+              const lineIdx = getLineIndexForCaret(lines, caret);
+              const maxScroll = Math.max(0, lines.length - NEWSFLASH_VISIBLE_ROWS);
+              setNewsflashScrollTop((prev) => {
+                if (lineIdx < prev) return lineIdx;
+                if (lineIdx >= prev + NEWSFLASH_VISIBLE_ROWS) {
+                  return Math.min(maxScroll, lineIdx - NEWSFLASH_VISIBLE_ROWS + 1);
+                }
+                return Math.min(prev, maxScroll);
+              });
             }
           }
         }}
         onNotesWheel={(deltaY) => {
-          const lines = layoutNotesLines(formState.notes, OVERVIEW_WIDTH);
-          const maxScroll = Math.max(0, lines.length - OVERVIEW_VISIBLE_ROWS);
           const step = deltaY > 0 ? 1 : -1;
-          setNotesScrollTop((prev) => Math.max(0, Math.min(maxScroll, prev + step)));
+          if (currentPage === '150') {
+            const lines = layoutNotesLines(newsflashText, NEWSFLASH_WIDTH);
+            const maxScroll = Math.max(0, lines.length - NEWSFLASH_VISIBLE_ROWS);
+            setNewsflashScrollTop((prev) => Math.max(0, Math.min(maxScroll, prev + step)));
+          } else {
+            const lines = layoutNotesLines(formState.notes, OVERVIEW_WIDTH);
+            const maxScroll = Math.max(0, lines.length - OVERVIEW_VISIBLE_ROWS);
+            setNotesScrollTop((prev) => Math.max(0, Math.min(maxScroll, prev + step)));
+          }
         }}
         onInputSubmit={(fieldId) => {
           if (currentPage === '301' && fieldId === 'notes') {
@@ -1006,6 +1211,9 @@ export default function App() {
           setIsPageInputActive(false);
           setPageBuffer('');
         }}
+        onLongPress={
+          exportPromptOpen ? undefined : () => setExportPromptOpen(true)
+        }
       />
     </div>
   );

@@ -59,7 +59,9 @@ export interface TeletextRun {
     | { type: 'selectCategory'; category: ProjectCategory }
     | { type: 'setSearch'; value: string }
     | { type: 'promptExport' }
-    | { type: 'dismissExport' };
+    | { type: 'dismissExport' }
+    | { type: 'saveNewsflash' }
+    | { type: 'clearNewsflash' };
   ariaLabel?: string;
   isFastext?: boolean;
   inputField?: {

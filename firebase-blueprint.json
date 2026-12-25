@@ -120,6 +120,25 @@
       "description": "Startup Firestore connectivity verification document.",
       "type": "object",
       "properties": {}
+    },
+    "Newsflash": {
+      "title": "Newsflash",
+      "description": "Shared public editable Teletext Newsflash overlay box for page 150.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 180,
+          "description": "Plain text shown inside the 6-row Newsflash overlay box (max 180 chars)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": ["text", "updatedAt"]
     }
   },
   "firestore": {
@@ -134,6 +153,10 @@
     "/test/connection": {
       "schema": { "$ref": "#/entities/ConnectionTest" },
       "description": "Read-only connectivity check path."
+    },
+    "/newsflash/{flashId}": {
+      "schema": { "$ref": "#/entities/Newsflash" },
+      "description": "Publicly readable and writable Teletext Newsflash box document keyed by page 150."
     }
   }
 }

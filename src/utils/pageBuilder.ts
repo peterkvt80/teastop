@@ -22,8 +22,10 @@ import {
   layoutNotesLines,
   mosaicDividerRow,
   padRowsTo,
+  SIXEL_BOT,
   SIXEL_LEFT,
   SIXEL_RIGHT,
+  SIXEL_TOP,
   type TeletextToken,
   textRow,
   ttx,
@@ -72,6 +74,10 @@ export interface BuildPageOptions {
   isSaving: boolean;
   cloudStatusMsg: string | null;
   hasUnsyncedDefaults: boolean;
+  newsflashText: string;
+  isNewsflashActive: boolean;
+  newsflashScrollTop: number;
+  newsflashStatusMsg: string;
 }
 
 const CATEGORIES: ProjectCategory[] = ['TOOL', 'FEED', 'ART', 'SPEC', 'GUIDE'];
@@ -351,7 +357,12 @@ function buildP100(opts: BuildPageOptions): TeletextRow[] {
       titleColor: 'cyan',
       actionUrl: core103?.url || undefined,
     }),
-    blankRow(),
+    indexEntryRow({
+      title: 'NEWSFLASH',
+      desc: 'Open Message Box',
+      page: '150',
+      titleColor: 'yellow',
+    }),
     mosaicDividerRow('cyan'),
     bannerBarRow('200 GUIDES & RESOURCES', 'yellow', 'blue'),
     indexEntryRow({
@@ -1394,12 +1405,189 @@ function buildNotFoundPage(opts: BuildPageOptions): TeletextRow[] {
   return [header, ...body, fastext];
 }
 
+function buildNewsflashPage(opts: BuildPageOptions): TeletextRow[] {
+  const NEWSFLASH_WIDTH = 30;
+  const NEWSFLASH_VISIBLE_ROWS = 6;
+  const NEWSFLASH_MAX_LEN = 180;
+  const CORNER_TL = 0b100000; // BR pixel connects down to SIXEL_RIGHT and right to SIXEL_BOT
+  const CORNER_TR = 0b010000; // BL pixel connects down to SIXEL_LEFT and left to SIXEL_BOT
+  const CORNER_BL = 0b000010; // TR pixel connects up to SIXEL_RIGHT and right to SIXEL_TOP
+  const CORNER_BR = 0b000001; // TL pixel connects up to SIXEL_LEFT and left to SIXEL_TOP
+
+  const indicator = getHeaderIndicator(opts);
+  const header = buildHeaderRow({
+    indicatorText: indicator.text,
+    indicatorFg: indicator.fg,
+    currentPage: '150',
+    clock: opts.clock,
+    onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
+  });
+
+  const lines = layoutNotesLines(opts.newsflashText, NEWSFLASH_WIDTH);
+  const maxScroll = Math.max(0, lines.length - NEWSFLASH_VISIBLE_ROWS);
+  const scrollTop = Math.max(0, Math.min(opts.newsflashScrollTop, maxScroll));
+  const cursor = Math.max(
+    0,
+    Math.min(
+      opts.isNewsflashActive && typeof opts.activeCaret === 'number'
+        ? opts.activeCaret
+        : opts.newsflashText.length,
+      opts.newsflashText.length
+    )
+  );
+  const activeLineIdx = getLineIndexForCaret(lines, cursor);
+
+  const labelLeft = '  NEWSFLASH (NO LOGIN):';
+  const labelRow =
+    lines.length > NEWSFLASH_VISIBLE_ROWS
+      ? compileTeletextRow([
+          ttx.alpha('cyan'),
+          ttx.text(
+            fitText(
+              ' NEWSFLASH (NO LOGIN):',
+              32 -
+                `L${scrollTop + 1}-${Math.min(
+                  lines.length,
+                  scrollTop + NEWSFLASH_VISIBLE_ROWS
+                )}/${lines.length}`.length
+            )
+          ),
+          ttx.alpha('yellow'),
+          ttx.text(
+            `L${scrollTop + 1}-${Math.min(
+              lines.length,
+              scrollTop + NEWSFLASH_VISIBLE_ROWS
+            )}/${lines.length}`
+          ),
+        ])
+      : compileTeletextRow([
+          ttx.alpha('cyan'),
+          ttx.text(fitText(labelLeft, 39)),
+        ]);
+
+  // Top blue sixel border spanning cols 2..36 (35 cols wide exact)
+  const topBorder = compileTeletextRow([
+    ttx.text(' '),
+    ttx.mosaic('blue'),
+    ttx.sixels([CORNER_TL, ...Array(33).fill(SIXEL_BOT), CORNER_TR]),
+  ]);
+
+  // 6 editable text rows inside the 35x8 blue-bordered overlay box (rows 15..20)
+  const boxRows: TeletextRow[] = [];
+  for (let visIdx = 0; visIdx < NEWSFLASH_VISIBLE_ROWS; visIdx++) {
+    const lineIdx = scrollTop + visIdx;
+    const line = lines[lineIdx];
+    const lineText = line ? line.text : '';
+    const isLastLine = lineIdx === lines.length - 1;
+    const cursorOnThisLine =
+      opts.isNewsflashActive && line !== undefined && lineIdx === activeLineIdx;
+    const cursorCol = cursorOnThisLine
+      ? Math.max(0, Math.min(cursor - line.start, NEWSFLASH_WIDTH))
+      : undefined;
+    const lineOffset = line ? line.start : opts.newsflashText.length;
+    const lineMaxCaret = line
+      ? isLastLine
+        ? opts.newsflashText.length
+        : Math.max(line.start, line.end - 1)
+      : opts.newsflashText.length;
+
+    boxRows.push(
+      compileTeletextRow([
+        ttx.text(' '),
+        ttx.mosaic('blue'),
+        ttx.sixels([SIXEL_RIGHT]),
+        ttx.alpha('white', {
+          action: { type: 'focusField', fieldId: 'newsflash' },
+          ariaLabel: 'Edit newsflash message',
+        }),
+        ttx.text(fitText(lineText, NEWSFLASH_WIDTH, ' ') + ' ', {
+          action: { type: 'focusField', fieldId: 'newsflash' },
+          ariaLabel: 'Edit newsflash message',
+          inputField: {
+            id: 'newsflash',
+            value: opts.newsflashText,
+            maxLength: NEWSFLASH_MAX_LEN,
+            active: opts.isNewsflashActive,
+            cursorIndex: cursorCol,
+            charOffset: lineOffset,
+            maxCaret: lineMaxCaret,
+            mountInput: visIdx === 0,
+          },
+        }),
+        ttx.mosaic('blue'),
+        ttx.sixels([SIXEL_LEFT]),
+      ])
+    );
+  }
+
+  // Bottom blue sixel border spanning cols 2..36 (35 cols wide exact)
+  const bottomBorder = compileTeletextRow([
+    ttx.text(' '),
+    ttx.mosaic('blue'),
+    ttx.sixels([CORNER_BL, ...Array(33).fill(SIXEL_TOP), CORNER_BR]),
+  ]);
+
+  const saveOpts = {
+    action: { type: 'saveNewsflash' as const },
+    ariaLabel: 'Save newsflash message',
+  };
+  const clearOpts = {
+    action: { type: 'clearNewsflash' as const },
+    ariaLabel: 'Clear newsflash message',
+  };
+  const statusFg: TeletextFgColor = opts.newsflashStatusMsg.includes('ERROR')
+    ? 'red'
+    : opts.newsflashStatusMsg.includes('SAVING') ||
+        opts.newsflashStatusMsg.includes('UNSAVED')
+      ? 'yellow'
+      : 'green';
+
+  const controlRow = compileTeletextRow([
+    ttx.text('  '),
+    ttx.alpha('green'),
+    ttx.newBg(saveOpts),
+    ttx.alpha('blue', saveOpts),
+    ttx.text('SAVE ', saveOpts),
+    ttx.blackBg(),
+    ttx.alpha('red'),
+    ttx.newBg(clearOpts),
+    ttx.alpha('white', clearOpts),
+    ttx.text('CLEAR ', clearOpts),
+    ttx.blackBg(),
+    ttx.alpha(statusFg),
+    ttx.text(fitText(opts.newsflashStatusMsg, 18)),
+  ]);
+
+  const fastext = buildFastextRow([
+    { label: 'P100Idx', fg: 'white', bg: 'red', action: { type: 'page', page: '100' } },
+    { label: 'Save', fg: 'blue', bg: 'green', action: { type: 'saveNewsflash' } },
+    { label: 'Clear', fg: 'blue', bg: 'yellow', action: { type: 'clearNewsflash' } },
+    { label: 'Dir300', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '300' } },
+  ]);
+
+  return [
+    header,
+    ...doubleHeightBannerRows('NEWSFLASH - OPEN MESSAGE BOX', 'yellow', 'blue'),
+    ...Array.from({ length: 10 }, () => blankRow()),
+    labelRow,
+    topBorder,
+    ...boxRows,
+    bottomBorder,
+    controlRow,
+    fastext,
+  ];
+}
+
 export function buildTeletextScreen(opts: BuildPageOptions): {
   rows: TeletextRow[];
   totalSubpages: number;
 } {
   if (opts.currentPage === '100') {
     return { rows: buildP100(opts), totalSubpages: 1 };
+  }
+
+  if (opts.currentPage === '150') {
+    return { rows: buildNewsflashPage(opts), totalSubpages: 1 };
   }
 
   if (opts.currentPage === '300') {
