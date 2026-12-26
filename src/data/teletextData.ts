@@ -1,4 +1,8 @@
-import type { TeletextProject, TeletextRow } from '../types/teletext';
+import type {
+  TeletextProject,
+  TeletextRow,
+  TeletextService,
+} from '../types/teletext';
 import {
   bitmapToSixelMasks,
   blankRow,
@@ -149,7 +153,228 @@ export const SLUG_TO_PAGE: Record<string, string> = {
   add: '301',
   newsflash: '150',
   flash: '150',
+  services: '400',
+  'add-service': '401',
+  textavarp: '402',
+  teletekst: '403',
+  ard: '404',
+  zdf: '405',
+  orf: '414',
+  swisstxt: '415',
+  nos: '416',
+  yle: '418',
+  svt: '419',
+  rai: '420',
+  rtve: '421',
+  tvp: '422',
+  ct: '423',
+  hrt: '424',
+  rtvslo: '425',
+  bht1: '426',
 };
+
+export const DEFAULT_SERVICES: TeletextService[] = [
+  {
+    page: '402',
+    title: 'TEXTAVARP',
+    description:
+      'RUV Iceland national broadcaster teletext service. Launched in 1991 with news, weather, TV schedules, sports and road info.',
+    linkCaption: 'OPEN RUV TEXTAVARP (ICELAND)',
+    url: 'https://www.textavarp.is/sida/100/1',
+  },
+  {
+    page: '403',
+    title: 'TELETEKST.LOL',
+    description:
+      'Retro Belgian & Dutch style web teletext tribute with news, TV guides, hidden pages and interactive browser minigames.',
+    linkCaption: 'OPEN TELETEKST.LOL (BE/NL)',
+    url: 'https://teletekst.lol/',
+  },
+  {
+    page: '404',
+    title: 'ARD-TEXT',
+    description:
+      'German public broadcaster Das Erste videotext service with national news, Bundesliga football, weather, culture and TV listings.',
+    linkCaption: 'OPEN ARD-TEXT (GERMANY)',
+    url: 'https://www.ard-text.de',
+  },
+  {
+    page: '405',
+    title: 'ZDFTEXT',
+    description:
+      'ZDF national German teletext service featuring headlines, politics, live sports tables, weather forecasts and schedule pages.',
+    linkCaption: 'OPEN ZDFTEXT (GERMANY)',
+    url: 'https://teletext.zdf.de',
+  },
+  {
+    page: '406',
+    title: 'BR-TEXT',
+    description:
+      'Bayerischer Rundfunk regional teletext covering Bavaria news, Alpine weather, local sports, traffic and TV/radio listings.',
+    linkCaption: 'OPEN BR-TEXT (BAVARIA)',
+    url: 'https://www.br.de/brtext',
+  },
+  {
+    page: '407',
+    title: 'NDR TEXT',
+    description:
+      'Norddeutscher Rundfunk videotext serving northern Germany with regional news, coastal weather, sports and programme guides.',
+    linkCaption: 'OPEN NDR TEXT (NORTH GERMANY)',
+    url: 'https://www.ndr.de/fernsehen/service/ndrtext',
+  },
+  {
+    page: '408',
+    title: 'WDR TEXT',
+    description:
+      'Westdeutscher Rundfunk teletext for North Rhine-Westphalia offering regional news, traffic reports, weather and sports scores.',
+    linkCaption: 'OPEN WDR TEXT (WEST GERMANY)',
+    url: 'https://www1.wdr.de/wdr-text/index.html',
+  },
+  {
+    page: '409',
+    title: 'SWR TEXT',
+    description:
+      'Sudwestrundfunk teletext covering Baden-Wurttemberg and Rhineland-Palatinate with news, weather, sports and TV schedules.',
+    linkCaption: 'OPEN SWR TEXT (SW GERMANY)',
+    url: 'https://www.swrtext.de',
+  },
+  {
+    page: '410',
+    title: 'MDR TEXT',
+    description:
+      'Mitteldeutscher Rundfunk teletext for Saxony, Saxony-Anhalt and Thuringia with news, regional sport and service updates.',
+    linkCaption: 'OPEN MDR TEXT (CENTRAL GERMANY)',
+    url: 'https://www.mdr.de/mdrtext',
+  },
+  {
+    page: '411',
+    title: 'HR-TEXT',
+    description:
+      'Hessischer Rundfunk regional videotext with Hesse news, Frankfurt traffic, sports results, weather and daily TV schedules.',
+    linkCaption: 'OPEN HR-TEXT (HESSE)',
+    url: 'https://www.hr-text.de',
+  },
+  {
+    page: '412',
+    title: 'RBB TEXT',
+    description:
+      'Rundfunk Berlin-Brandenburg teletext carrying metro and regional news, weather, sports and cultural listings.',
+    linkCaption: 'OPEN RBB TEXT (BERLIN/BRANDENBG)',
+    url: 'https://www.rbbtext.de',
+  },
+  {
+    page: '413',
+    title: '3SAT TELETEXT',
+    description:
+      'Joint German, Austrian and Swiss public cultural channel teletext with arts news, science features and programme listings.',
+    linkCaption: 'OPEN 3SAT TELETEXT (DE/AT/CH)',
+    url: 'https://teletext.3sat.de',
+  },
+  {
+    page: '414',
+    title: 'ORF TELETEXT',
+    description:
+      'Austria national broadcaster teletext launched in 1980. Carries breaking news, Alpine weather, sport, flight info and TV guides.',
+    linkCaption: 'OPEN ORF TELETEXT (AUSTRIA)',
+    url: 'https://teletext.orf.at',
+  },
+  {
+    page: '415',
+    title: 'SWISS TXT',
+    description:
+      'Switzerland multilingual teletext service serving SRF (German), RTS (French) and RSI (Italian) with news, sport and schedules.',
+    linkCaption: 'OPEN SWISS TXT (SWITZERLAND)',
+    url: 'https://www.teletext.ch/',
+  },
+  {
+    page: '416',
+    title: 'NOS TELETEKST',
+    description:
+      'Iconic Dutch public broadcaster teletext running since 1980 with crisp news headlines, Eredivisie tables, weather and travel.',
+    linkCaption: 'OPEN NOS TELETEKST (NETHERLANDS)',
+    url: 'https://teletekst.nos.nl',
+  },
+  {
+    page: '417',
+    title: 'OMROEP ZEELAND',
+    description:
+      'Regional Dutch broadcaster teletext for Zeeland province with local news, coastal weather, ferry updates and sports.',
+    linkCaption: 'OPEN OMROEP ZEELAND (NL)',
+    url: 'https://teletxt.omroepzeeland.nl/',
+  },
+  {
+    page: '418',
+    title: 'YLE TEKSTI-TV',
+    description:
+      'Finland national public broadcaster teletext since 1981. Features news, weather, ice hockey and football tables, and guides.',
+    linkCaption: 'OPEN YLE TEKSTI-TV (FINLAND)',
+    url: 'https://yle.fi/aihe/tekstitv',
+  },
+  {
+    page: '419',
+    title: 'SVT TEXT',
+    description:
+      'Sweden public broadcaster teletext launched in 1979, browsable live via the TextTV.nu web reader for news, weather and P377 sport.',
+    linkCaption: 'OPEN SVT TEXT VIA TEXTTV.NU (SE)',
+    url: 'https://www.texttv.nu/',
+  },
+  {
+    page: '420',
+    title: 'RAI TELEVIDEO',
+    description:
+      'Italy national broadcaster teletext operating since 1984 with national and regional editions, Serie A scores and travel info.',
+    linkCaption: 'OPEN RAI TELEVIDEO (ITALY)',
+    url: 'https://www.servizitelevideo.rai.it/',
+  },
+  {
+    page: '421',
+    title: 'RTVE TELETEXTO',
+    description:
+      'Spain public broadcaster teletext covering La 1 and La 2 with news bulletins, La Liga results, weather, lotteries and listings.',
+    linkCaption: 'OPEN RTVE TELETEXTO (SPAIN)',
+    url: 'https://www.rtve.es/teletexto/100/',
+  },
+  {
+    page: '422',
+    title: 'TVP TELEGAZETA',
+    description:
+      'Poland national broadcaster teletext serving TVP1 and TVP2 with news headlines, weather, sports scores and TV schedules.',
+    linkCaption: 'OPEN TVP TELEGAZETA (POLAND)',
+    url: 'https://telegazeta.pl',
+  },
+  {
+    page: '423',
+    title: 'TELETEXT CT',
+    description:
+      'Czech Television public teletext offering news, sports, weather, public transport info and full channel programme guides.',
+    linkCaption: 'OPEN TELETEXT CT (CZECHIA)',
+    url: 'https://www.ceskatelevize.cz/teletext/ct/',
+  },
+  {
+    page: '424',
+    title: 'HRT TELETEKST',
+    description:
+      'Croatian Radiotelevision national teletext featuring breaking news, Adriatic weather, football results and daily TV listings.',
+    linkCaption: 'OPEN HRT TELETEKST (CROATIA)',
+    url: 'https://teletekst.hrt.hr/',
+  },
+  {
+    page: '425',
+    title: 'RTVSLO TEXT',
+    description:
+      'Radiotelevizija Slovenija teletext providing Slovenian news, sport, weather, traffic updates and broadcast schedules.',
+    linkCaption: 'OPEN RTVSLO TELETEKST (SLOVENIA)',
+    url: 'https://teletext.rtvslo.si/',
+  },
+  {
+    page: '426',
+    title: 'BHT1 TELETEKST',
+    description:
+      'BHRT public broadcaster teletext for Bosnia and Herzegovina with domestic and world news, weather, sports and listings.',
+    linkCaption: 'OPEN BHT1 TELETEKST (BOSNIA)',
+    url: 'https://teletext.bhrt.ba/',
+  },
+];
 
 export interface GuideSubpage {
   rows: TeletextRow[]; // 22 middle rows (rows 1..22)

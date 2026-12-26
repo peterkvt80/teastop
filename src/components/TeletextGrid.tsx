@@ -214,7 +214,10 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
           className={`ttx-cell ${isCursor ? 'fg-blue bg-yellow' : `${fgClass} ${bgClass}`}`}
           onMouseDown={handleCellMouseDown}
           onWheel={
-            (field?.id === 'notes' || field?.id === 'newsflash') && onNotesWheel
+            (field?.id === 'notes' ||
+              field?.id === 'newsflash' ||
+              field?.id === 'svcDesc') &&
+            onNotesWheel
               ? (e) => {
                   e.preventDefault();
                   onNotesWheel(e.deltaY);

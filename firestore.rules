@@ -15,8 +15,12 @@ service cloud.firestore {
       return id is string && id.size() == 3 && id.matches('^[1-8][0-9]{2}$');
     }
 
+    function isValidServicePageId(id) {
+      return id is string && id.size() == 3 && id.matches('^4[0-9]{2}$') && !(id in ['400', '401']);
+    }
+
     function isReservedSystemPage(id) {
-      return id in ['100', '150', '201', '202', '203', '300', '301'];
+      return id in ['100', '150', '201', '202', '203', '300', '301', '400', '401'] || id.matches('^4[0-9]{2}$');
     }
 
     function incoming() {
@@ -101,6 +105,43 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidService(data) {
+      return data.keys().hasAll([
+        'page',
+        'title',
+        'description',
+        'linkCaption',
+        'url',
+        'isCore',
+        'isPublic',
+        'authorId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'page',
+        'title',
+        'description',
+        'linkCaption',
+        'url',
+        'isCore',
+        'isPublic',
+        'authorId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidServicePageId(data.page) &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 14 &&
+      data.description is string && data.description.size() >= 1 && data.description.size() <= 240 &&
+      data.linkCaption is string && data.linkCaption.size() >= 1 && data.linkCaption.size() <= 34 &&
+      data.url is string && data.url.size() >= 1 && data.url.size() <= 128 && data.url.matches('^https?://.*$') &&
+      data.isCore is bool &&
+      data.isPublic is bool && data.isPublic == true &&
+      isValidId(data.authorId) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     match /projects/{projectId} {
       allow get: if isValidPageId(projectId) && (resource == null || existing().isPublic == true);
       allow list: if existing().isPublic == true;
@@ -142,6 +183,52 @@ service cloud.firestore {
 
       allow delete: if isVerified() &&
         isValidPageId(projectId) &&
+        (
+          isAdmin() ||
+          (existing().authorId == request.auth.uid && existing().isCore == false)
+        );
+    }
+
+    match /services/{serviceId} {
+      allow get: if isValidServicePageId(serviceId) && (resource == null || existing().isPublic == true);
+      allow list: if existing().isPublic == true;
+
+      allow create: if isVerified() &&
+        isValidServicePageId(serviceId) &&
+        isValidService(incoming()) &&
+        incoming().page == serviceId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || incoming().isCore == false);
+
+      allow update: if isVerified() &&
+        isValidServicePageId(serviceId) &&
+        isValidService(incoming()) &&
+        incoming().page == existing().page &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().isPublic == existing().isPublic &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'linkCaption', 'url', 'isCore', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().authorId == request.auth.uid &&
+            existing().isCore == false &&
+            incoming().isCore == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'linkCaption', 'url', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified() &&
+        isValidServicePageId(serviceId) &&
         (
           isAdmin() ||
           (existing().authorId == request.auth.uid && existing().isCore == false)

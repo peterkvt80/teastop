@@ -139,6 +139,81 @@
         }
       },
       "required": ["text", "updatedAt"]
+    },
+    "TeletextService": {
+      "title": "TeletextService",
+      "description": "A browsable teletext service entry in magazine 400 (pages 402-499).",
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "string",
+          "pattern": "^4[0-9]{2}$",
+          "minLength": 3,
+          "maxLength": 3,
+          "description": "3-digit service page number in magazine 400 (402-499)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 14,
+          "description": "Uppercase service title."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Service description displayed on the detail page."
+        },
+        "linkCaption": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 34,
+          "description": "Visible clickable caption for the service link (raw URL is hidden)."
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^https?://.*$",
+          "description": "Hidden destination URL opened when the link caption is clicked."
+        },
+        "isCore": {
+          "type": "boolean",
+          "description": "Whether this service entry is admin-locked."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility flag for the magazine 400 index."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the verified user who created the service entry."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "page",
+        "title",
+        "description",
+        "linkCaption",
+        "url",
+        "isCore",
+        "isPublic",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -157,6 +232,10 @@
     "/newsflash/{flashId}": {
       "schema": { "$ref": "#/entities/Newsflash" },
       "description": "Publicly readable and writable Teletext Newsflash box document keyed by page 150."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/TeletextService" },
+      "description": "Publicly readable browsable teletext services keyed by magazine 400 page number (402-499)."
     }
   }
 }

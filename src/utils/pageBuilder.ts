@@ -5,6 +5,7 @@ import type {
   TeletextProject,
   TeletextRow,
   TeletextRun,
+  TeletextService,
 } from '../types/teletext';
 import {
   bannerBarRow,
@@ -54,6 +55,18 @@ export interface Pg2EditState {
   errorMsg?: string;
 }
 
+export interface ServiceFormState {
+  mode: 'add' | 'edit';
+  originalPage?: string;
+  page: string;
+  title: string;
+  description: string;
+  linkCaption: string;
+  url: string;
+  activeField: string;
+  errorMsg?: string;
+}
+
 export interface BuildPageOptions {
   currentPage: string;
   subpageIndex: number;
@@ -61,10 +74,13 @@ export interface BuildPageOptions {
   isPageInputActive: boolean;
   clock: string;
   projects: TeletextProject[];
+  services: TeletextService[];
   searchQuery: string;
   categoryFilter: ProjectCategory | 'ALL';
   isSearchActive: boolean;
   formState: FormState;
+  serviceFormState: ServiceFormState;
+  serviceDescScrollTop: number;
   activeCaret?: number;
   notesScrollTop?: number;
   pg2Edit?: Pg2EditState | null;
@@ -397,7 +413,12 @@ function buildP100(opts: BuildPageOptions): TeletextRow[] {
       page: '301',
       titleColor: 'yellow',
     }),
-    blankRow(),
+    indexEntryRow({
+      title: 'LIVE SERVICES',
+      desc: `Broadcasters (${opts.services.length})`,
+      page: '400',
+      titleColor: 'magenta',
+    }),
     textRow(centerText('TYPE 3-DIGIT PAGE OR CLICK ANY LINK', 39), 'green'),
     fastext,
   ];
@@ -1578,6 +1599,560 @@ function buildNewsflashPage(opts: BuildPageOptions): TeletextRow[] {
   ];
 }
 
+function buildServicesIndexPage(opts: BuildPageOptions): {
+  rows: TeletextRow[];
+  totalSubpages: number;
+} {
+  const sorted = [...opts.services].sort((a, b) => a.page.localeCompare(b.page));
+  const perPage = 10;
+  const totalSubpages = Math.max(1, Math.ceil(sorted.length / perPage));
+  const sub = ((opts.subpageIndex % totalSubpages) + totalSubpages) % totalSubpages;
+  const pageItems = sorted.slice(sub * perPage, (sub + 1) * perPage);
+
+  const indicator = getHeaderIndicator(opts);
+  const header = buildHeaderRow({
+    indicatorText: indicator.text,
+    indicatorFg: indicator.fg,
+    currentPage: '400',
+    subpageLabel: totalSubpages > 1 ? `${sub + 1}/${totalSubpages}` : undefined,
+    clock: opts.clock,
+    onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
+  });
+
+  const body: TeletextRow[] = [
+    ...doubleHeightBannerRows('BROWSABLE TELETEXT SERVICES', 'yellow', 'blue'),
+    blankRow(),
+    textRow('LIVE BROADCASTER & WEB SERVICES:', 'cyan'),
+    mosaicDividerRow('cyan'),
+  ];
+
+  if (pageItems.length === 0) {
+    body.push(blankRow());
+    body.push(textRow('NO SERVICES LISTED YET.', 'yellow'));
+    body.push(blankRow());
+    body.push(textRow('ADD ONE ON PAGE 401.', 'white'));
+  } else {
+    for (const svc of pageItems) {
+      const descSnippet = svc.description.replace(/\s+/g, ' ').trim().slice(0, 18);
+      body.push(
+        indexEntryRow({
+          title: svc.title,
+          desc: descSnippet || 'Live Service',
+          page: svc.page,
+          titleColor: 'cyan',
+        })
+      );
+    }
+  }
+
+  while (body.length < 17) body.push(blankRow());
+  body.push(mosaicDividerRow('cyan'));
+
+  const addOpts = {
+    action: { type: 'page' as const, page: '401' },
+    ariaLabel: 'Add new browsable service on page 401',
+  };
+  const actionTokens: TeletextToken[] = [
+    ttx.alpha('green'),
+    ttx.newBg(addOpts),
+    ttx.alpha('blue', addOpts),
+    ttx.text('+ ADD P401 ', addOpts),
+    ttx.blackBg(),
+  ];
+
+  if (!opts.userUid) {
+    const signOpts = {
+      action: { type: 'signIn' as const },
+      ariaLabel: 'Sign in with Google to add or edit services',
+    };
+    actionTokens.push(
+      ttx.alpha('yellow'),
+      ttx.newBg(signOpts),
+      ttx.alpha('blue', signOpts),
+      ttx.text('SIGN IN (GOOGLE) ', signOpts),
+      ttx.blackBg()
+    );
+  } else {
+    const outOpts = {
+      action: { type: 'signOut' as const },
+      ariaLabel: 'Sign out',
+    };
+    actionTokens.push(
+      ttx.alpha('red'),
+      ttx.newBg(outOpts),
+      ttx.alpha('white', outOpts),
+      ttx.text('SIGN OUT ', outOpts),
+      ttx.blackBg()
+    );
+  }
+
+  body.push(compileTeletextRow(actionTokens));
+  body.push(blankRow());
+  body.push(
+    textRow(
+      opts.cloudStatusMsg
+        ? opts.cloudStatusMsg
+        : totalSubpages > 1
+          ? `SUBPAGE ${sub + 1}/${totalSubpages} - LEFT/RIGHT OR YELLOW`
+          : 'CLICK ANY SERVICE TO OPEN DETAILS',
+      opts.cloudStatusMsg ? 'yellow' : 'green'
+    )
+  );
+
+  const fastext = buildFastextRow([
+    { label: 'P100Idx', fg: 'white', bg: 'red', action: { type: 'page', page: '100' } },
+    { label: '+ Add', fg: 'blue', bg: 'green', action: { type: 'page', page: '401' } },
+    {
+      label: totalSubpages > 1 ? `Pg${sub + 1}/${totalSubpages}` : 'Flash',
+      fg: 'blue',
+      bg: 'yellow',
+      action:
+        totalSubpages > 1
+          ? { type: 'subpage', delta: 1 }
+          : { type: 'page', page: '150' },
+    },
+    { label: 'Dir300', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '300' } },
+  ]);
+
+  const pagedBody = withSubpageIndex(padRowsTo(body, 22), sub, totalSubpages);
+  return {
+    rows: [header, ...pagedBody, fastext],
+    totalSubpages,
+  };
+}
+
+function buildServiceFormPage(opts: BuildPageOptions): TeletextRow[] {
+  const f = opts.serviceFormState;
+  const indicator = getHeaderIndicator(opts);
+  const header = buildHeaderRow({
+    indicatorText: indicator.text,
+    indicatorFg: indicator.fg,
+    currentPage: '401',
+    clock: opts.clock,
+    onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
+  });
+
+  if (!opts.userUid) {
+    const signOpts = {
+      action: { type: 'signIn' as const },
+      ariaLabel: 'Sign in with Google',
+    };
+    const backOpts = {
+      action: { type: 'page' as const, page: '400' },
+      ariaLabel: 'Back to services index page 400',
+    };
+    const gateBody = padRowsTo(
+      [
+        blankRow(),
+        bannerBarRow('GLOBAL SERVICE EDITOR', 'blue', 'green'),
+        blankRow(),
+        textRow('SIGN IN WITH GOOGLE TO ADD OR EDIT', 'cyan'),
+        textRow('LIVE TELETEXT SERVICES (402-499).', 'cyan'),
+        blankRow(),
+        textRow('* URLS STAY HIDDEN ON VIEW PAGES.', 'white'),
+        textRow('* ONLY THE CAPTION LINK IS SHOWN.', 'white'),
+        blankRow(),
+        mosaicDividerRow('cyan'),
+        blankRow(),
+        compileTeletextRow([
+          ttx.alpha('green'),
+          ttx.newBg(signOpts),
+          ttx.alpha('blue', signOpts),
+          ttx.text('SIGN IN WITH GOOGLE ', signOpts),
+          ttx.blackBg(),
+          ttx.alpha('red'),
+          ttx.newBg(backOpts),
+          ttx.alpha('white', backOpts),
+          ttx.text('BACK P400 ', backOpts),
+          ttx.blackBg(),
+        ]),
+        blankRow(),
+        f.errorMsg ? textRow('! ' + f.errorMsg, 'red') : blankRow(),
+      ],
+      22
+    );
+
+    const gateFastext = buildFastextRow([
+      { label: 'Svc400', fg: 'white', bg: 'red', action: { type: 'page', page: '400' } },
+      { label: 'Sign In', fg: 'blue', bg: 'green', action: { type: 'signIn' } },
+      { label: 'Dir300', fg: 'blue', bg: 'yellow', action: { type: 'page', page: '300' } },
+      { label: 'P100', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '100' } },
+    ]);
+
+    return [header, ...gateBody, gateFastext];
+  }
+
+  const DESC_WIDTH = 33;
+  const DESC_VISIBLE_ROWS = 3;
+  const DESC_MAX_LEN = 240;
+  const descLines = layoutNotesLines(f.description, DESC_WIDTH);
+  const maxDescScroll = Math.max(0, descLines.length - DESC_VISIBLE_ROWS);
+  const descScrollTop = Math.max(
+    0,
+    Math.min(opts.serviceDescScrollTop, maxDescScroll)
+  );
+  const isDesc = f.activeField === 'svcDesc';
+  const descCursor = Math.max(
+    0,
+    Math.min(
+      isDesc && typeof opts.activeCaret === 'number'
+        ? opts.activeCaret
+        : f.description.length,
+      f.description.length
+    )
+  );
+  const activeDescLineIdx = getLineIndexForCaret(descLines, descCursor);
+  const scrollbarMasks = computeScrollbarMasks(
+    descLines.length,
+    DESC_VISIBLE_ROWS,
+    descScrollTop
+  );
+
+  const body: TeletextRow[] = [
+    blankRow(),
+    bannerBarRow(
+      f.mode === 'edit'
+        ? `EDIT SERVICE P${f.page}`
+        : 'REGISTER BROWSABLE SERVICE',
+      'blue',
+      'green'
+    ),
+    blankRow(),
+    compileTeletextRow([
+      ttx.alpha('cyan'),
+      ttx.text('PAGE#:'),
+      ...(f.mode === 'edit'
+        ? [ttx.alpha('yellow'), ttx.text(fitText(f.page, 5))]
+        : [
+            ttx.alpha('blue'),
+            ttx.newBg(),
+            ttx.alpha(f.activeField === 'svcPage' ? 'white' : 'yellow'),
+            makeInputToken(
+              'svcPage',
+              f.page,
+              3,
+              f.activeField === 'svcPage',
+              3,
+              f.activeField === 'svcPage' ? opts.activeCaret : undefined
+            ),
+            ttx.blackBg(),
+          ]),
+      ttx.alpha('cyan'),
+      ttx.text(' (402-499)'),
+    ]),
+    blankRow(),
+    compileTeletextRow([
+      ttx.alpha('cyan'),
+      ttx.text('TITLE:'),
+      ttx.alpha('blue'),
+      ttx.newBg(),
+      ttx.alpha(f.activeField === 'svcTitle' ? 'white' : 'yellow'),
+      makeInputToken(
+        'svcTitle',
+        f.title,
+        14,
+        f.activeField === 'svcTitle',
+        14,
+        f.activeField === 'svcTitle' ? opts.activeCaret : undefined
+      ),
+      ttx.blackBg(),
+      ttx.alpha('cyan'),
+      ttx.text(' (MAX 14)'),
+    ]),
+    blankRow(),
+    compileTeletextRow([
+      ttx.alpha('cyan'),
+      ttx.text('CAP  :'),
+      ttx.alpha('blue'),
+      ttx.newBg(),
+      ttx.alpha(f.activeField === 'svcCaption' ? 'white' : 'yellow'),
+      makeInputToken(
+        'svcCaption',
+        f.linkCaption,
+        28,
+        f.activeField === 'svcCaption',
+        34,
+        f.activeField === 'svcCaption' ? opts.activeCaret : undefined
+      ),
+      ttx.blackBg(),
+    ]),
+    blankRow(),
+    compileTeletextRow([
+      ttx.alpha('cyan'),
+      ttx.text('URL  :'),
+      ttx.alpha('blue'),
+      ttx.newBg(),
+      ttx.alpha(f.activeField === 'svcUrl' ? 'white' : 'yellow'),
+      makeInputToken(
+        'svcUrl',
+        f.url,
+        28,
+        f.activeField === 'svcUrl',
+        128,
+        f.activeField === 'svcUrl' ? opts.activeCaret : undefined
+      ),
+      ttx.blackBg(),
+    ]),
+    blankRow(),
+  ];
+
+  if (descLines.length > DESC_VISIBLE_ROWS) {
+    const rangeLabel = `L${descScrollTop + 1}-${Math.min(
+      descLines.length,
+      descScrollTop + DESC_VISIBLE_ROWS
+    )}/${descLines.length}`;
+    body.push(
+      compileTeletextRow([
+        ttx.alpha('cyan'),
+        ttx.text(fitText('DESCRIPTION:', 38 - rangeLabel.length)),
+        ttx.alpha('yellow'),
+        ttx.text(rangeLabel),
+      ])
+    );
+  } else {
+    body.push(textRow('DESCRIPTION (MAX 240):', 'cyan'));
+  }
+
+  for (let visIdx = 0; visIdx < DESC_VISIBLE_ROWS; visIdx++) {
+    const lineIdx = descScrollTop + visIdx;
+    const line = descLines[lineIdx];
+    const lineText = line ? line.text : '';
+    const isLastLine = lineIdx === descLines.length - 1;
+    const cursorOnThisLine =
+      isDesc && line !== undefined && lineIdx === activeDescLineIdx;
+    const cursorCol = cursorOnThisLine
+      ? Math.max(0, Math.min(descCursor - line.start, DESC_WIDTH))
+      : undefined;
+    const lineOffset = line ? line.start : f.description.length;
+    const lineMaxCaret = line
+      ? isLastLine
+        ? f.description.length
+        : Math.max(line.start, line.end - 1)
+      : f.description.length;
+
+    const scrollDelta = visIdx === 0 ? -1 : visIdx === DESC_VISIBLE_ROWS - 1 ? 1 : 0;
+    const scrollAction =
+      descLines.length > DESC_VISIBLE_ROWS
+        ? {
+            type: 'scrollServiceDesc' as const,
+            delta:
+              scrollDelta !== 0
+                ? scrollDelta
+                : descScrollTop >= maxDescScroll
+                  ? -1
+                  : 1,
+          }
+        : undefined;
+    const scrollAria =
+      visIdx === 0
+        ? 'Scroll description up'
+        : visIdx === DESC_VISIBLE_ROWS - 1
+          ? 'Scroll description down'
+          : 'Scroll description';
+
+    body.push(
+      compileTeletextRow([
+        ttx.alpha('blue'),
+        ttx.newBg(),
+        ttx.alpha(isDesc ? 'white' : 'yellow'),
+        ttx.text(fitText(lineText, DESC_WIDTH, isDesc ? ' ' : '.') + ' ', {
+          action: { type: 'focusField', fieldId: 'svcDesc' },
+          inputField: {
+            id: 'svcDesc',
+            value: f.description,
+            maxLength: DESC_MAX_LEN,
+            active: isDesc,
+            cursorIndex: cursorCol,
+            charOffset: lineOffset,
+            maxCaret: lineMaxCaret,
+            mountInput: visIdx === 0,
+          },
+        }),
+        ttx.mosaic('cyan', {
+          action: scrollAction,
+          ariaLabel: scrollAction ? scrollAria : undefined,
+        }),
+        ttx.sixels([scrollbarMasks[visIdx]], {
+          action: scrollAction,
+          ariaLabel: scrollAction ? scrollAria : undefined,
+        }),
+        ttx.blackBg(),
+      ])
+    );
+  }
+
+  body.push(blankRow());
+  if (opts.isSaving) {
+    body.push(textRow('SAVING SERVICE TO CLOUD...', 'yellow'));
+  } else if (f.errorMsg) {
+    body.push(textRow('! ' + f.errorMsg, 'red'));
+  } else {
+    body.push(textRow('URL STAYS HIDDEN - CAPTION SHOWS', 'cyan'));
+  }
+  body.push(blankRow());
+
+  const saveOpts = {
+    action: { type: 'submitServiceForm' as const },
+    ariaLabel: 'Save browsable service',
+  };
+  const cancelOpts = {
+    action: { type: 'cancelServiceForm' as const },
+    ariaLabel: 'Cancel service form',
+  };
+  body.push(
+    compileTeletextRow([
+      ttx.alpha('green'),
+      ttx.newBg(saveOpts),
+      ttx.alpha('blue', saveOpts),
+      ttx.text(opts.isSaving ? 'SAVING...    ' : 'SAVE SERVICE ', saveOpts),
+      ttx.blackBg(),
+      ttx.alpha('red'),
+      ttx.newBg(cancelOpts),
+      ttx.alpha('white', cancelOpts),
+      ttx.text('CANCEL ', cancelOpts),
+      ttx.blackBg(),
+    ])
+  );
+
+  const fastext = buildFastextRow([
+    { label: 'Cancel', fg: 'white', bg: 'red', action: { type: 'cancelServiceForm' } },
+    { label: 'Save', fg: 'blue', bg: 'green', action: { type: 'submitServiceForm' } },
+    { label: 'Svc400', fg: 'blue', bg: 'yellow', action: { type: 'page', page: '400' } },
+    { label: 'P100', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '100' } },
+  ]);
+
+  return [header, ...padRowsTo(body, 22), fastext];
+}
+
+function buildServiceDetailPage(
+  service: TeletextService,
+  opts: BuildPageOptions
+): TeletextRow[] {
+  const indicator = getHeaderIndicator(opts);
+  const header = buildHeaderRow({
+    indicatorText: indicator.text,
+    indicatorFg: indicator.fg,
+    currentPage: service.page,
+    clock: opts.clock,
+    onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
+  });
+
+  const body: TeletextRow[] = [
+    ...doubleHeightBannerRows(service.title, 'yellow', 'blue'),
+    blankRow(),
+    textRow('DESCRIPTION:', 'cyan'),
+  ];
+
+  const descLines = wrapWords(service.description, 38).slice(0, 8);
+  for (const line of descLines) {
+    body.push(textRow(line, 'white'));
+  }
+
+  while (body.length < 12) body.push(blankRow());
+
+  body.push(mosaicDividerRow('cyan'));
+  body.push(textRow('OPEN SERVICE:', 'cyan'));
+
+  // Only the link caption is rendered visually; the destination URL is intentionally hidden.
+  const captionLabel = service.linkCaption.slice(0, 34);
+  const openOpts = {
+    action: { type: 'url' as const, url: service.url },
+    ariaLabel: captionLabel,
+  };
+  body.push(
+    compileTeletextRow([
+      ttx.alpha('green'),
+      ttx.newBg(openOpts),
+      ttx.alpha('blue', openOpts),
+      ttx.text(captionLabel + ' ', openOpts),
+      ttx.blackBg(),
+    ])
+  );
+
+  body.push(blankRow());
+
+  const canEdit =
+    Boolean(opts.userUid) &&
+    (opts.isAdmin ||
+      (!service.isCore && (!service.authorId || service.authorId === opts.userUid)));
+  const canDelete =
+    Boolean(opts.userUid) &&
+    !service.isCore &&
+    Boolean(service.isCloud) &&
+    (opts.isAdmin || service.authorId === opts.userUid);
+
+  const actionTokens: TeletextToken[] = [];
+  if (!opts.userUid) {
+    const signInOpts = {
+      action: { type: 'signIn' as const },
+      ariaLabel: 'Sign in with Google to edit service',
+    };
+    actionTokens.push(
+      ttx.alpha('cyan'),
+      ttx.newBg(signInOpts),
+      ttx.alpha('blue', signInOpts),
+      ttx.text('SIGN IN TO EDIT ', signInOpts),
+      ttx.blackBg()
+    );
+  } else if (canEdit) {
+    const editOpts = {
+      action: { type: 'editService' as const, page: service.page },
+      ariaLabel: `Edit service ${service.title}`,
+    };
+    actionTokens.push(
+      ttx.alpha('cyan'),
+      ttx.newBg(editOpts),
+      ttx.alpha('blue', editOpts),
+      ttx.text('EDIT ENTRY ', editOpts),
+      ttx.blackBg()
+    );
+    if (canDelete) {
+      const delOpts = {
+        action: { type: 'deleteService' as const, page: service.page },
+        ariaLabel: `Delete service ${service.title}`,
+      };
+      actionTokens.push(
+        ttx.alpha('red'),
+        ttx.newBg(delOpts),
+        ttx.alpha('white', delOpts),
+        ttx.text('DEL ', delOpts),
+        ttx.blackBg()
+      );
+    }
+  } else {
+    actionTokens.push(
+      ttx.alpha('cyan'),
+      ttx.text(service.isCore ? 'CORE (ADMIN ONLY)' : 'READ ONLY')
+    );
+  }
+  body.push(compileTeletextRow(actionTokens));
+  body.push(blankRow());
+  body.push(
+    textRow(
+      opts.cloudStatusMsg ? opts.cloudStatusMsg : 'CLICK LINK CAPTION TO LAUNCH',
+      opts.cloudStatusMsg ? 'yellow' : 'green'
+    )
+  );
+
+  const sorted = [...opts.services].sort((a, b) => a.page.localeCompare(b.page));
+  const idx = sorted.findIndex((s) => s.page === service.page);
+  const nextSvc = sorted[(idx + 1) % sorted.length];
+
+  const fastext = buildFastextRow([
+    { label: 'Svc400', fg: 'white', bg: 'red', action: { type: 'page', page: '400' } },
+    {
+      label: nextSvc ? `P${nextSvc.page}` : 'Add401',
+      fg: 'blue',
+      bg: 'green',
+      action: { type: 'page', page: nextSvc ? nextSvc.page : '401' },
+    },
+    { label: '+ Add', fg: 'blue', bg: 'yellow', action: { type: 'page', page: '401' } },
+    { label: 'P100', fg: 'blue', bg: 'cyan', action: { type: 'page', page: '100' } },
+  ]);
+
+  return [header, ...padRowsTo(body, 22), fastext];
+}
+
 export function buildTeletextScreen(opts: BuildPageOptions): {
   rows: TeletextRow[];
   totalSubpages: number;
@@ -1596,6 +2171,14 @@ export function buildTeletextScreen(opts: BuildPageOptions): {
 
   if (opts.currentPage === '301') {
     return { rows: buildFormPage(opts), totalSubpages: 1 };
+  }
+
+  if (opts.currentPage === '400') {
+    return buildServicesIndexPage(opts);
+  }
+
+  if (opts.currentPage === '401') {
+    return { rows: buildServiceFormPage(opts), totalSubpages: 1 };
   }
 
   const guide = GUIDE_PAGES[opts.currentPage];
@@ -1622,6 +2205,11 @@ export function buildTeletextScreen(opts: BuildPageOptions): {
   const project = opts.projects.find((p) => p.page === opts.currentPage);
   if (project) {
     return buildProjectDetailPage(project, opts);
+  }
+
+  const service = opts.services.find((s) => s.page === opts.currentPage);
+  if (service) {
+    return { rows: buildServiceDetailPage(service, opts), totalSubpages: 1 };
   }
 
   return { rows: buildNotFoundPage(opts), totalSubpages: 1 };

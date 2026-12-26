@@ -27,6 +27,18 @@ export interface TeletextProject {
   isCloud?: boolean;
 }
 
+export interface TeletextService {
+  page: string; // 3-digit page number in magazine 400 (402-499)
+  title: string; // max 14 chars uppercase
+  description: string; // max 240 chars
+  linkCaption: string; // max 34 chars (displayed clickable label; raw URL is hidden)
+  url: string; // max 128 chars (hidden destination URL)
+  isCore?: boolean;
+  isPublic?: boolean;
+  authorId?: string;
+  isCloud?: boolean;
+}
+
 export interface TeletextRun {
   text: string;
   /**
@@ -61,7 +73,12 @@ export interface TeletextRun {
     | { type: 'promptExport' }
     | { type: 'dismissExport' }
     | { type: 'saveNewsflash' }
-    | { type: 'clearNewsflash' };
+    | { type: 'clearNewsflash' }
+    | { type: 'editService'; page: string }
+    | { type: 'deleteService'; page: string }
+    | { type: 'submitServiceForm' }
+    | { type: 'cancelServiceForm' }
+    | { type: 'scrollServiceDesc'; delta: number };
   ariaLabel?: string;
   isFastext?: boolean;
   inputField?: {

@@ -25,13 +25,20 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import type { ProjectCategory, TeletextProject } from './types/teletext';
+import type {
+  ProjectCategory,
+  TeletextProject,
+  TeletextService,
+} from './types/teletext';
 
 export const ADMIN_EMAIL = 'peterk.vt80@gmail.com';
 const PROJECTS_COLLECTION = 'projects';
+const SERVICES_COLLECTION = 'services';
 const NEWSFLASH_COLLECTION = 'newsflash';
 const NEWSFLASH_DOC_ID = '150';
 export const NEWSFLASH_MAX_LEN = 180;
+export const SERVICE_DESC_MAX_LEN = 240;
+export const SERVICE_CAPTION_MAX_LEN = 34;
 export const DEFAULT_NEWSFLASH_TEXT =
   'NEWSFLASH - Click inside this box to type a message for everyone. No login needed.';
 
@@ -383,4 +390,110 @@ export async function saveNewsflashToCloud(text: string): Promise<string> {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
+
+export function subscribePublicServices(
+  onData: (services: TeletextService[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, SERVICES_COLLECTION),
+    where('isPublic', '==', true),
+    limit(100)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: TeletextService[] = [];
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data();
+        const page = String(d.page ?? docSnap.id).slice(0, 3);
+        list.push({
+          page,
+          title: String(d.title ?? 'UNTITLED').slice(0, 14),
+          description: String(d.description ?? '').slice(0, SERVICE_DESC_MAX_LEN),
+          linkCaption: String(d.linkCaption ?? 'OPEN SERVICE').slice(
+            0,
+            SERVICE_CAPTION_MAX_LEN
+          ),
+          url: String(d.url ?? '').slice(0, 128),
+          isCore: Boolean(d.isCore),
+          isPublic: Boolean(d.isPublic),
+          authorId: typeof d.authorId === 'string' ? d.authorId : undefined,
+          isCloud: true,
+        });
+      });
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, SERVICES_COLLECTION);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveServiceToCloud(
+  service: TeletextService,
+  options: { isCreate: boolean; uid: string; isAdmin: boolean }
+): Promise<void> {
+  const page = service.page.replace(/\D/g, '').padStart(3, '0').slice(0, 3);
+  const path = `${SERVICES_COLLECTION}/${page}`;
+
+  const title = (service.title.trim().toUpperCase() || 'UNTITLED').slice(0, 14);
+  const description = (
+    service.description.replace(/[\r\n]+/g, ' ').trim() || `${title} live teletext service.`
+  ).slice(0, SERVICE_DESC_MAX_LEN);
+  const linkCaption = (
+    service.linkCaption.replace(/[\r\n]+/g, ' ').trim() || `OPEN ${title}`
+  ).slice(0, SERVICE_CAPTION_MAX_LEN);
+  const url = sanitizeUrl(service.url);
+
+  try {
+    if (options.isCreate) {
+      await setDoc(doc(db, SERVICES_COLLECTION, page), {
+        page,
+        title,
+        description,
+        linkCaption,
+        url,
+        isCore: options.isAdmin ? Boolean(service.isCore) : false,
+        isPublic: true,
+        authorId: options.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const updatePayload: Record<string, unknown> = {
+        title,
+        description,
+        linkCaption,
+        url,
+        updatedAt: serverTimestamp(),
+      };
+      if (options.isAdmin) {
+        updatePayload.isCore = Boolean(service.isCore);
+      }
+      await updateDoc(doc(db, SERVICES_COLLECTION, page), updatePayload);
+    }
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      options.isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      path
+    );
+  }
+}
+
+export async function deleteServiceFromCloud(page: string): Promise<void> {
+  const path = `${SERVICES_COLLECTION}/${page}`;
+  try {
+    await deleteDoc(doc(db, SERVICES_COLLECTION, page));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 
