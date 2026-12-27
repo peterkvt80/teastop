@@ -2098,7 +2098,7 @@ function buildServiceDetailPage(
   while (body.length < 13) body.push(blankRow());
 
   body.push(mosaicDividerRow('cyan'));
-  body.push(textRow('OPEN SERVICE:', 'cyan'));
+  body.push(textRow('CLICK BELOW TO LAUNCH SERVICE:', 'cyan'));
 
   // Only the link caption is rendered visually; the destination URL is intentionally hidden.
   const captionLabel = service.linkCaption.slice(0, 34);
@@ -2175,10 +2175,7 @@ function buildServiceDetailPage(
   body.push(compileTeletextRow(actionTokens));
   body.push(blankRow());
   body.push(
-    textRow(
-      opts.cloudStatusMsg ? opts.cloudStatusMsg : 'CLICK LINK CAPTION TO LAUNCH',
-      opts.cloudStatusMsg ? 'yellow' : 'green'
-    )
+    opts.cloudStatusMsg ? textRow(opts.cloudStatusMsg, 'yellow') : blankRow()
   );
 
   const sorted = [...opts.services].sort((a, b) => a.page.localeCompare(b.page));
