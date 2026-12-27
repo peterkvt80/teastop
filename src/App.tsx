@@ -40,12 +40,19 @@ import {
 } from './utils/gridHelpers';
 import {
   buildTeletextScreen,
-  overlayExportPrompt,
+  buildTtiViewerScreen,
+  overlayContextMenu,
+  TTI_VIEWER_VISIBLE_ROWS,
   type FormState,
   type Pg2EditState,
   type ServiceFormState,
 } from './utils/pageBuilder';
-import { buildZxnetEditorUrl } from './utils/zxnetExport';
+import {
+  buildEditTfUrl,
+  buildTtiSource,
+  buildZxnetEditorUrl,
+  wrapTtiLinesForGrid,
+} from './utils/zxnetExport';
 
 const OVERVIEW_WIDTH = 33;
 const OVERVIEW_VISIBLE_ROWS = 3;
@@ -142,7 +149,16 @@ export default function App() {
   const [activeCaret, setActiveCaret] = useState<number>(0);
   const [notesScrollTop, setNotesScrollTop] = useState<number>(0);
   const [pg2Edit, setPg2Edit] = useState<Pg2EditState | null>(null);
-  const [exportPromptOpen, setExportPromptOpen] = useState<boolean>(false);
+  const [pageHistory, setPageHistory] = useState<string[]>([]);
+  const [contextMenu, setContextMenu] = useState<{
+    open: boolean;
+    anchorRow: number;
+  }>({ open: false, anchorRow: 6 });
+  const [ttiViewer, setTtiViewer] = useState<{
+    open: boolean;
+    scrollTop: number;
+    statusMsg: string | null;
+  }>({ open: false, scrollTop: 0, statusMsg: null });
 
   const [newsflashText, setNewsflashText] = useState<string>(DEFAULT_NEWSFLASH_TEXT);
   const [isNewsflashActive, setIsNewsflashActive] = useState<boolean>(false);
@@ -179,6 +195,19 @@ export default function App() {
 
   const tuneTimerRef = useRef<number | null>(null);
   const statusTimerRef = useRef<number | null>(null);
+  const ttiStatusTimerRef = useRef<number | null>(null);
+  const currentPageRef = useRef<string>(currentPage);
+  currentPageRef.current = currentPage;
+
+  const flashTtiStatus = useCallback((msg: string) => {
+    setTtiViewer((prev) => ({ ...prev, statusMsg: msg.slice(0, 38).toUpperCase() }));
+    if (ttiStatusTimerRef.current) {
+      window.clearTimeout(ttiStatusTimerRef.current);
+    }
+    ttiStatusTimerRef.current = window.setTimeout(() => {
+      setTtiViewer((prev) => ({ ...prev, statusMsg: null }));
+    }, 3000);
+  }, []);
 
   const flashStatus = useCallback((msg: string) => {
     setCloudStatusMsg(msg.slice(0, 38).toUpperCase());
@@ -290,16 +319,42 @@ export default function App() {
   useEffect(() => {
     const onHashChange = () => {
       const next = resolveInitialPage();
+      const prev = currentPageRef.current;
+      if (next !== prev) {
+        setPageHistory((hist) =>
+          hist[hist.length - 1] === prev ? hist : [...hist.slice(-49), prev]
+        );
+      }
       setCurrentPage(next);
       setSubpageIndex(0);
+      setContextMenu((m) => (m.open ? { ...m, open: false } : m));
+      setTtiViewer((v) => (v.open ? { open: false, scrollTop: 0, statusMsg: null } : v));
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  // Dismiss right-click context menu when clicking outside it
+  useEffect(() => {
+    if (!contextMenu.open) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('[data-ttx-menu="true"]')) return;
+      setContextMenu((m) => (m.open ? { ...m, open: false } : m));
+    };
+    window.addEventListener('mousedown', onMouseDown);
+    return () => window.removeEventListener('mousedown', onMouseDown);
+  }, [contextMenu.open]);
+
   const navigateToPage = useCallback(
-    (page: string) => {
+    (page: string, options?: { recordHistory?: boolean }) => {
       const clean = page.padStart(3, '0').slice(0, 3);
+      const prev = currentPageRef.current;
+      if (options?.recordHistory !== false && clean !== prev) {
+        setPageHistory((hist) =>
+          hist[hist.length - 1] === prev ? hist : [...hist.slice(-49), prev]
+        );
+      }
       setCurrentPage(clean);
       setSubpageIndex(0);
       setPageBuffer('');
@@ -307,7 +362,8 @@ export default function App() {
       setIsSearchActive(false);
       setIsNewsflashActive(false);
       setPg2Edit(null);
-      setExportPromptOpen(false);
+      setContextMenu((m) => (m.open ? { ...m, open: false } : m));
+      setTtiViewer((v) => (v.open ? { open: false, scrollTop: 0, statusMsg: null } : v));
       window.location.hash = clean;
 
       if (clean === '301') {
@@ -430,15 +486,93 @@ export default function App() {
     ]
   );
 
+  const existingPages = useMemo<string[]>(() => {
+    const set = new Set<string>(['100', '150', '300', '301', '400', '401']);
+    for (const p of Object.keys(GUIDE_PAGES)) set.add(p);
+    for (const p of projects) set.add(p.page);
+    for (const s of services) set.add(s.page);
+    return Array.from(set).sort((a, b) => Number(a) - Number(b));
+  }, [projects, services]);
+
+  const nextExistingPage = useMemo<string>(() => {
+    const cur = Number(currentPage);
+    for (const p of existingPages) {
+      if (Number(p) > cur) return p;
+    }
+    return existingPages[0] ?? '100';
+  }, [existingPages, currentPage]);
+
+  const prevHistoryPage = pageHistory.length > 0 ? pageHistory[pageHistory.length - 1] : null;
+
   const zxnetUrl = useMemo(
-    () => (exportPromptOpen ? buildZxnetEditorUrl(rows) : ''),
-    [exportPromptOpen, rows]
+    () => (contextMenu.open ? buildZxnetEditorUrl(rows) : ''),
+    [contextMenu.open, rows]
   );
 
-  const displayRows = useMemo(
-    () => (exportPromptOpen ? overlayExportPrompt(rows, currentPage, zxnetUrl) : rows),
-    [exportPromptOpen, rows, currentPage, zxnetUrl]
+  const editTfUrl = useMemo(
+    () => (contextMenu.open ? buildEditTfUrl(rows) : ''),
+    [contextMenu.open, rows]
   );
+
+  const ttiSource = useMemo(
+    () => (ttiViewer.open ? buildTtiSource(rows, currentPage, subpageIndex) : ''),
+    [ttiViewer.open, rows, currentPage, subpageIndex]
+  );
+
+  const ttiLines = useMemo(
+    () => (ttiViewer.open ? wrapTtiLinesForGrid(ttiSource, 38) : []),
+    [ttiViewer.open, ttiSource]
+  );
+
+  const displayRows = useMemo(() => {
+    if (ttiViewer.open) {
+      const ttiScreen = buildTtiViewerScreen({
+        currentPage,
+        clock,
+        pageBuffer,
+        isPageInputActive,
+        ttiLines,
+        scrollTop: ttiViewer.scrollTop,
+        statusMsg: ttiViewer.statusMsg,
+      });
+      return contextMenu.open
+        ? overlayContextMenu(ttiScreen, {
+            currentPage,
+            prevPage: prevHistoryPage,
+            nextPage: nextExistingPage,
+            zxnetUrl,
+            editTfUrl,
+            anchorRow: contextMenu.anchorRow,
+          })
+        : ttiScreen;
+    }
+    return contextMenu.open
+      ? overlayContextMenu(rows, {
+          currentPage,
+          prevPage: prevHistoryPage,
+          nextPage: nextExistingPage,
+          zxnetUrl,
+          editTfUrl,
+          anchorRow: contextMenu.anchorRow,
+        })
+      : rows;
+  }, [
+    ttiViewer.open,
+    ttiViewer.scrollTop,
+    ttiViewer.statusMsg,
+    ttiLines,
+    contextMenu.open,
+    contextMenu.anchorRow,
+    currentPage,
+    clock,
+    pageBuffer,
+    isPageInputActive,
+    prevHistoryPage,
+    nextExistingPage,
+    zxnetUrl,
+    editTfUrl,
+    rows,
+  ]);
 
   // Auto-cycle subpage carousels every 15 seconds (paused while editing/searching/tuning/exporting)
   useEffect(() => {
@@ -448,7 +582,8 @@ export default function App() {
       isEditingCurrentPg2 ||
       isSearchActive ||
       isPageInputActive ||
-      exportPromptOpen ||
+      contextMenu.open ||
+      ttiViewer.open ||
       pageBuffer.length > 0
     ) {
       return;
@@ -466,7 +601,8 @@ export default function App() {
     pg2Edit,
     isSearchActive,
     isPageInputActive,
-    exportPromptOpen,
+    contextMenu.open,
+    ttiViewer.open,
     pageBuffer.length,
   ]);
 
@@ -493,6 +629,30 @@ export default function App() {
         return;
       }
 
+      if (ttiViewer.open) {
+        const maxScroll = Math.max(0, ttiLines.length - TTI_VIEWER_VISIBLE_ROWS);
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setTtiViewer((v) => ({ ...v, scrollTop: Math.min(maxScroll, v.scrollTop + 1) }));
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setTtiViewer((v) => ({ ...v, scrollTop: Math.max(0, v.scrollTop - 1) }));
+          return;
+        }
+        if (e.key === 'PageDown') {
+          e.preventDefault();
+          setTtiViewer((v) => ({ ...v, scrollTop: Math.min(maxScroll, v.scrollTop + 8) }));
+          return;
+        }
+        if (e.key === 'PageUp') {
+          e.preventDefault();
+          setTtiViewer((v) => ({ ...v, scrollTop: Math.max(0, v.scrollTop - 8) }));
+          return;
+        }
+      }
+
       if (e.key === 'ArrowRight') {
         if (totalSubpages > 1) {
           e.preventDefault();
@@ -503,9 +663,12 @@ export default function App() {
           e.preventDefault();
           setSubpageIndex((prev) => (prev - 1 + totalSubpages) % totalSubpages);
         }
-      } else if (e.key === 'Escape' && exportPromptOpen) {
+      } else if (e.key === 'Escape' && contextMenu.open) {
         e.preventDefault();
-        setExportPromptOpen(false);
+        setContextMenu((m) => ({ ...m, open: false }));
+      } else if (e.key === 'Escape' && ttiViewer.open) {
+        e.preventDefault();
+        setTtiViewer({ open: false, scrollTop: 0, statusMsg: null });
       } else if (e.key === 'Home' || e.key === 'Escape') {
         e.preventDefault();
         setPageBuffer('');
@@ -524,11 +687,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     commitPageBuffer,
+    contextMenu.open,
     currentPage,
-    exportPromptOpen,
     navigateToPage,
     pageBuffer.length,
     totalSubpages,
+    ttiLines.length,
+    ttiViewer.open,
   ]);
 
   const handleSaveForm = useCallback(async () => {
@@ -1181,21 +1346,73 @@ export default function App() {
           newsflashDirtyRef.current = true;
           void persistNewsflash('');
           break;
-        case 'promptExport':
-          setExportPromptOpen(true);
+        case 'menuBack': {
+          setContextMenu((m) => ({ ...m, open: false }));
+          if (pageHistory.length > 0) {
+            const targetPage = pageHistory[pageHistory.length - 1];
+            setPageHistory((hist) => hist.slice(0, -1));
+            navigateToPage(targetPage, { recordHistory: false });
+          }
           break;
-        case 'dismissExport':
-          setExportPromptOpen(false);
+        }
+        case 'menuNext':
+          setContextMenu((m) => ({ ...m, open: false }));
+          navigateToPage(nextExistingPage);
+          break;
+        case 'viewTtiSource':
+          setContextMenu((m) => ({ ...m, open: false }));
+          setTtiViewer({ open: true, scrollTop: 0, statusMsg: null });
+          break;
+        case 'closeTtiSource':
+          setTtiViewer({ open: false, scrollTop: 0, statusMsg: null });
+          break;
+        case 'scrollTtiSource': {
+          const maxScroll = Math.max(0, ttiLines.length - TTI_VIEWER_VISIBLE_ROWS);
+          setTtiViewer((v) => ({
+            ...v,
+            scrollTop: Math.max(0, Math.min(maxScroll, v.scrollTop + action.delta)),
+          }));
+          break;
+        }
+        case 'copyTtiSource': {
+          if (ttiSource && navigator.clipboard?.writeText) {
+            navigator.clipboard
+              .writeText(ttiSource)
+              .then(() => flashTtiStatus('COPIED .TTI TO CLIPBOARD!'))
+              .catch(() => flashTtiStatus('CLIPBOARD COPY FAILED'));
+          } else {
+            flashTtiStatus('CLIPBOARD UNAVAILABLE');
+          }
+          break;
+        }
+        case 'downloadTtiSource': {
+          if (!ttiSource) break;
+          const blob = new Blob([ttiSource], { type: 'text/plain;charset=utf-8' });
+          const blobUrl = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = `P${currentPage}.tti`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+          flashTtiStatus(`SAVED P${currentPage}.TTI`);
+          break;
+        }
+        case 'dismissContextMenu':
+          setContextMenu((m) => ({ ...m, open: false }));
           break;
         case 'url':
-          setExportPromptOpen(false);
+          setContextMenu((m) => ({ ...m, open: false }));
           break;
       }
     },
     [
       cloudPageSet,
       cloudServicePageSet,
+      currentPage,
       flashStatus,
+      flashTtiStatus,
       formState.mode,
       formState.notes,
       formState.originalPage,
@@ -1206,6 +1423,8 @@ export default function App() {
       isAdmin,
       navigateToPage,
       newsflashText,
+      nextExistingPage,
+      pageHistory,
       persistNewsflash,
       projects,
       searchQuery.length,
@@ -1213,6 +1432,8 @@ export default function App() {
       serviceFormState.mode,
       serviceFormState.originalPage,
       services,
+      ttiLines.length,
+      ttiSource,
       user,
     ]
   );
@@ -1659,8 +1880,25 @@ export default function App() {
           setIsPageInputActive(false);
           setPageBuffer('');
         }}
+        onContextMenu={(row) => {
+          setContextMenu({ open: true, anchorRow: row });
+        }}
         onLongPress={
-          exportPromptOpen ? undefined : () => setExportPromptOpen(true)
+          contextMenu.open
+            ? undefined
+            : (row) => setContextMenu({ open: true, anchorRow: row })
+        }
+        onGridWheel={
+          ttiViewer.open
+            ? (deltaY) => {
+                const step = deltaY > 0 ? 2 : -2;
+                const maxScroll = Math.max(0, ttiLines.length - TTI_VIEWER_VISIBLE_ROWS);
+                setTtiViewer((v) => ({
+                  ...v,
+                  scrollTop: Math.max(0, Math.min(maxScroll, v.scrollTop + step)),
+                }));
+              }
+            : undefined
         }
       />
     </div>

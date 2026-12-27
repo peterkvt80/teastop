@@ -79,8 +79,14 @@ export interface TeletextRun {
     | { type: 'scrollNotes'; delta: number }
     | { type: 'selectCategory'; category: ProjectCategory }
     | { type: 'setSearch'; value: string }
-    | { type: 'promptExport' }
-    | { type: 'dismissExport' }
+    | { type: 'menuBack' }
+    | { type: 'menuNext' }
+    | { type: 'viewTtiSource' }
+    | { type: 'closeTtiSource' }
+    | { type: 'copyTtiSource' }
+    | { type: 'downloadTtiSource' }
+    | { type: 'scrollTtiSource'; delta: number }
+    | { type: 'dismissContextMenu' }
     | { type: 'saveNewsflash' }
     | { type: 'clearNewsflash' }
     | { type: 'editService'; page: string }
@@ -91,6 +97,7 @@ export interface TeletextRun {
     | { type: 'selectServiceType'; serviceType: ServiceType };
   ariaLabel?: string;
   isFastext?: boolean;
+  isMenuItem?: boolean;
   inputField?: {
     id: string;
     value: string;

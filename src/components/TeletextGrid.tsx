@@ -16,7 +16,9 @@ interface TeletextGridProps {
   pageBuffer: string;
   onPageInputChange: (val: string) => void;
   onPageInputBlur: () => void;
-  onLongPress?: () => void;
+  onLongPress?: (row: number) => void;
+  onContextMenu?: (row: number) => void;
+  onGridWheel?: (deltaY: number) => void;
 }
 
 /**
@@ -65,12 +67,24 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
   onPageInputChange,
   onPageInputBlur,
   onLongPress,
+  onContextMenu,
+  onGridWheel,
 }) => {
+  const gridRef = useRef<HTMLDivElement | null>(null);
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const skipFocusFieldRef = useRef<string | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
   const suppressNextClickRef = useRef<boolean>(false);
+
+  const getRowFromClientY = (clientY: number): number => {
+    const el = gridRef.current;
+    if (!el) return 8;
+    const rect = el.getBoundingClientRect();
+    if (rect.height <= 0) return 8;
+    const rel = (clientY - rect.top) / rect.height;
+    return Math.max(0, Math.min(23, Math.floor(rel * 24)));
+  };
 
   const clearLongPress = () => {
     if (longPressTimerRef.current !== null) {
@@ -91,16 +105,18 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (!onLongPress) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement | null)?.closest('[data-ttx-menu="true"]')) return;
 
     clearLongPress();
     suppressNextClickRef.current = false;
-    longPressStartRef.current = { x: e.clientX, y: e.clientY };
+    const startY = e.clientY;
+    longPressStartRef.current = { x: e.clientX, y: startY };
 
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTimerRef.current = null;
       longPressStartRef.current = null;
       suppressNextClickRef.current = true;
-      onLongPress();
+      onLongPress(getRowFromClientY(startY));
     }, 600);
   };
 
@@ -248,10 +264,24 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
       onPointerUp={clearLongPress}
       onPointerCancel={clearLongPress}
       onPointerLeave={clearLongPress}
-      onWheel={clearLongPress}
+      onWheel={(e) => {
+        clearLongPress();
+        if (onGridWheel) {
+          onGridWheel(e.deltaY);
+        }
+      }}
+      onContextMenu={
+        onContextMenu
+          ? (e) => {
+              e.preventDefault();
+              clearLongPress();
+              onContextMenu(getRowFromClientY(e.clientY));
+            }
+          : undefined
+      }
       onClickCapture={handleClickCapture}
     >
-      <div className="ttx-grid">
+      <div ref={gridRef} className="ttx-grid">
         {rows.map((row, rowIdx) => (
           <div key={rowIdx} className="ttx-row relative">
             {row.map((run, runIdx) => {
@@ -373,6 +403,7 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
                       href={action.url}
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-ttx-menu={run.isMenuItem ? 'true' : undefined}
                       onClick={() => onAction(action)}
                       className={`contents cursor-pointer ${
                         run.isFastext ? 'ttx-fastext' : 'ttx-link'
@@ -388,6 +419,7 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
                   <button
                     key={key}
                     type="button"
+                    data-ttx-menu={run.isMenuItem ? 'true' : undefined}
                     onClick={() => onAction(action)}
                     className={`contents cursor-pointer ${
                       run.isFastext ? 'ttx-fastext' : 'ttx-link'
@@ -400,7 +432,11 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
               }
 
               return (
-                <span key={key} className="contents">
+                <span
+                  key={key}
+                  className="contents"
+                  data-ttx-menu={run.isMenuItem ? 'true' : undefined}
+                >
                   {renderCells(run, key)}
                 </span>
               );

@@ -44,23 +44,27 @@ export type TeletextToken =
       action?: TeletextRun['action'];
       ariaLabel?: string;
       isFastext?: boolean;
+      isMenuItem?: boolean;
     }
   | {
       op: 'mosaic';
       fg: TeletextFgColor;
       action?: TeletextRun['action'];
       ariaLabel?: string;
+      isMenuItem?: boolean;
     }
   | {
       op: 'newBg';
       action?: TeletextRun['action'];
       ariaLabel?: string;
       isFastext?: boolean;
+      isMenuItem?: boolean;
     }
   | {
       op: 'blackBg';
       action?: TeletextRun['action'];
       ariaLabel?: string;
+      isMenuItem?: boolean;
     }
   | {
       op: 'separated';
@@ -76,6 +80,7 @@ export type TeletextToken =
       action?: TeletextRun['action'];
       ariaLabel?: string;
       isFastext?: boolean;
+      isMenuItem?: boolean;
       inputField?: TeletextRun['inputField'];
     }
   | {
@@ -83,12 +88,18 @@ export type TeletextToken =
       masks: number[];
       action?: TeletextRun['action'];
       ariaLabel?: string;
+      isMenuItem?: boolean;
     };
 
 export const ttx = {
   alpha: (
     fg: TeletextFgColor,
-    opts?: { action?: TeletextRun['action']; ariaLabel?: string; isFastext?: boolean }
+    opts?: {
+      action?: TeletextRun['action'];
+      ariaLabel?: string;
+      isFastext?: boolean;
+      isMenuItem?: boolean;
+    }
   ): TeletextToken => ({
     op: 'alpha',
     fg,
@@ -96,7 +107,11 @@ export const ttx = {
   }),
   mosaic: (
     fg: TeletextFgColor,
-    opts?: { action?: TeletextRun['action']; ariaLabel?: string }
+    opts?: {
+      action?: TeletextRun['action'];
+      ariaLabel?: string;
+      isMenuItem?: boolean;
+    }
   ): TeletextToken => ({
     op: 'mosaic',
     fg,
@@ -106,6 +121,7 @@ export const ttx = {
     action?: TeletextRun['action'];
     ariaLabel?: string;
     isFastext?: boolean;
+    isMenuItem?: boolean;
   }): TeletextToken => ({
     op: 'newBg',
     ...opts,
@@ -113,6 +129,7 @@ export const ttx = {
   blackBg: (opts?: {
     action?: TeletextRun['action'];
     ariaLabel?: string;
+    isMenuItem?: boolean;
   }): TeletextToken => ({
     op: 'blackBg',
     ...opts,
@@ -131,6 +148,7 @@ export const ttx = {
       action?: TeletextRun['action'];
       ariaLabel?: string;
       isFastext?: boolean;
+      isMenuItem?: boolean;
       inputField?: TeletextRun['inputField'];
     }
   ): TeletextToken => ({
@@ -140,7 +158,11 @@ export const ttx = {
   }),
   sixels: (
     masks: number[],
-    opts?: { action?: TeletextRun['action']; ariaLabel?: string }
+    opts?: {
+      action?: TeletextRun['action'];
+      ariaLabel?: string;
+      isMenuItem?: boolean;
+    }
   ): TeletextToken => ({
     op: 'sixels',
     masks,
@@ -199,6 +221,7 @@ export function compileTeletextRow(
           action: token.action,
           ariaLabel: token.ariaLabel,
           isFastext: token.op === 'alpha' ? token.isFastext : undefined,
+          isMenuItem: token.isMenuItem,
         });
         fg = token.fg;
         break;
@@ -215,6 +238,7 @@ export function compileTeletextRow(
           action: token.action,
           ariaLabel: token.ariaLabel,
           isFastext: token.isFastext,
+          isMenuItem: token.isMenuItem,
         });
         break;
       }
@@ -229,6 +253,7 @@ export function compileTeletextRow(
           doubleHeight: isDoubleHeight ? doubleHeightHalf : undefined,
           action: token.action,
           ariaLabel: token.ariaLabel,
+          isMenuItem: token.isMenuItem,
         });
         break;
       }
@@ -264,6 +289,7 @@ export function compileTeletextRow(
           action: token.action,
           ariaLabel: token.ariaLabel,
           isFastext: token.isFastext,
+          isMenuItem: token.isMenuItem,
           inputField: token.inputField,
         });
         break;
@@ -277,6 +303,7 @@ export function compileTeletextRow(
           bg,
           action: token.action,
           ariaLabel: token.ariaLabel,
+          isMenuItem: token.isMenuItem,
         });
         break;
       }

@@ -2262,85 +2262,239 @@ export function buildTeletextScreen(opts: BuildPageOptions): {
   return { rows: buildNotFoundPage(opts), totalSubpages: 1 };
 }
 
+export interface ContextMenuOverlayOptions {
+  currentPage: string;
+  prevPage: string | null;
+  nextPage: string;
+  zxnetUrl: string;
+  editTfUrl: string;
+  anchorRow: number;
+}
+
 /**
- * Overlays a centered 40x24 Level 1 Teletext confirmation prompt asking whether
- * to open the current page in the ZXNet Teletext Editor in a new tab.
+ * Overlays a strict 40x24 Level 1 Teletext right-click navigation & export menu
+ * positioned near the clicked row while preserving header, banner, and Fastext rows.
  */
-export function overlayExportPrompt(
+export function overlayContextMenu(
   rows: TeletextRow[],
-  currentPage: string,
-  zxnetUrl: string
+  opts: ContextMenuOverlayOptions
 ): TeletextRow[] {
-  const openOpts = {
+  const { currentPage, prevPage, nextPage, zxnetUrl, editTfUrl, anchorRow } = opts;
+
+  const menuRow = (tokens: TeletextToken[]): TeletextRow =>
+    compileTeletextRow([
+      ttx.text('      '),
+      ttx.alpha('blue'),
+      ttx.newBg({ isMenuItem: true }),
+      ...tokens,
+      ttx.blackBg(),
+    ]);
+
+  const backOpts = {
+    action: { type: (prevPage ? 'menuBack' : 'dismissContextMenu') as 'menuBack' | 'dismissContextMenu' },
+    ariaLabel: prevPage ? `Go back to page ${prevPage}` : 'No previous page in history',
+    isMenuItem: true,
+  };
+  const nextOpts = {
+    action: { type: 'menuNext' as const },
+    ariaLabel: `Go to next existing page P${nextPage}`,
+    isMenuItem: true,
+  };
+  const zxnetOpts = {
     action: { type: 'url' as const, url: zxnetUrl },
     ariaLabel: `Open P${currentPage} in ZXNet Teletext Editor in a new tab`,
+    isMenuItem: true,
   };
-  const cancelOpts = {
-    action: { type: 'dismissExport' as const },
-    ariaLabel: 'Cancel export to ZXNet editor',
+  const editTfOpts = {
+    action: { type: 'url' as const, url: editTfUrl },
+    ariaLabel: `Open P${currentPage} in Edit.tf in a new tab`,
+    isMenuItem: true,
+  };
+  const ttiOpts = {
+    action: { type: 'viewTtiSource' as const },
+    ariaLabel: `View .tti source for page P${currentPage}`,
+    isMenuItem: true,
+  };
+  const closeOpts = {
+    action: { type: 'dismissContextMenu' as const },
+    ariaLabel: 'Close menu',
+    isMenuItem: true,
   };
 
+  const menuRows: TeletextRow[] = [
+    menuRow([ttx.text(' '.repeat(24), { isMenuItem: true })]),
+    menuRow([
+      ttx.alpha('yellow', { isMenuItem: true }),
+      ttx.text(fitText(` PAGE P${currentPage} MENU`, 23), { isMenuItem: true }),
+    ]),
+    menuRow([
+      ttx.alpha('cyan', { isMenuItem: true }),
+      ttx.text(' ' + '-'.repeat(21) + ' ', { isMenuItem: true }),
+    ]),
+    menuRow([
+      ttx.alpha(prevPage ? 'white' : 'cyan', backOpts),
+      ttx.text(
+        fitText(prevPage ? ` BACK       (P${prevPage})` : ' BACK       (NONE)', 23),
+        backOpts
+      ),
+    ]),
+    menuRow([
+      ttx.alpha('white', nextOpts),
+      ttx.text(fitText(` NEXT       (P${nextPage})`, 23), nextOpts),
+    ]),
+    menuRow([
+      ttx.alpha('green', zxnetOpts),
+      ttx.text(fitText(' OPEN IN ZXNET', 23), zxnetOpts),
+    ]),
+    menuRow([
+      ttx.alpha('green', editTfOpts),
+      ttx.text(fitText(' OPEN IN EDIT.TF', 23), editTfOpts),
+    ]),
+    menuRow([
+      ttx.alpha('yellow', ttiOpts),
+      ttx.text(fitText(' VIEW TTI SOURCE', 23), ttiOpts),
+    ]),
+    menuRow([
+      ttx.alpha('red', closeOpts),
+      ttx.text(fitText(' CLOSE MENU', 23), closeOpts),
+    ]),
+    menuRow([ttx.text(' '.repeat(24), { isMenuItem: true })]),
+  ];
+
+  // Clamp top row to 3..12 so 10-row box never covers Row 0, DH banner (1-2), or Fastext (23).
+  const top = Math.max(3, Math.min(anchorRow, 12));
   const out = [...rows];
-  // Rows 8..15 (8 rows total): blank top/bottom margin framing a centered blue box (cols 4..35)
-  out[8] = blankRow();
-  out[9] = compileTeletextRow([
-    ttx.text('   '),
-    ttx.alpha('blue'),
-    ttx.newBg(),
-    ttx.text(' '.repeat(31)),
-    ttx.blackBg(),
-  ]);
-  out[10] = compileTeletextRow([
-    ttx.text('   '),
-    ttx.alpha('blue'),
-    ttx.newBg(openOpts),
-    ttx.alpha('yellow', openOpts),
-    ttx.text(centerText(`EXPORT P${currentPage} TO ZXNET?`, 29) + ' ', openOpts),
-    ttx.blackBg(),
-  ]);
-  out[11] = compileTeletextRow([
-    ttx.text('   '),
-    ttx.alpha('blue'),
-    ttx.newBg(openOpts),
-    ttx.alpha('white', openOpts),
-    ttx.text(centerText('CLICK HERE TO OPEN IN NEW TAB', 29) + ' ', openOpts),
-    ttx.blackBg(),
-  ]);
-  out[12] = compileTeletextRow([
-    ttx.text('   '),
-    ttx.alpha('blue'),
-    ttx.newBg(),
-    ttx.text(' '.repeat(31)),
-    ttx.blackBg(),
-  ]);
-  out[13] = compileTeletextRow([
-    ttx.text('   '),
-    ttx.alpha('blue'),
-    ttx.newBg(),
-    ttx.text('  '),
-    ttx.alpha('green'),
-    ttx.newBg(openOpts),
-    ttx.alpha('blue', openOpts),
-    ttx.text('OPEN ZXNET ', openOpts),
-    ttx.alpha('blue'),
-    ttx.newBg(),
-    ttx.alpha('red'),
-    ttx.newBg(cancelOpts),
-    ttx.alpha('white', cancelOpts),
-    ttx.text('CANCEL ', cancelOpts),
-    ttx.alpha('blue'),
-    ttx.newBg(),
-    ttx.text(' '),
-    ttx.blackBg(),
-  ]);
-  out[14] = compileTeletextRow([
-    ttx.text('   '),
-    ttx.alpha('blue'),
-    ttx.newBg(),
-    ttx.text(' '.repeat(31)),
-    ttx.blackBg(),
-  ]);
-  out[15] = blankRow();
+  for (let i = 0; i < menuRows.length; i++) {
+    out[top + i] = menuRows[i];
+  }
   return out;
 }
+
+export interface TtiViewerOptions {
+  currentPage: string;
+  clock: string;
+  pageBuffer: string;
+  isPageInputActive: boolean;
+  ttiLines: string[];
+  scrollTop: number;
+  statusMsg: string | null;
+}
+
+export const TTI_VIEWER_VISIBLE_ROWS = 16;
+
+/**
+ * Renders a strict 40x24 Level 1 Teletext .tti source viewer with vertical scrolling,
+ * clipboard copy, and .tti file download controls.
+ */
+export function buildTtiViewerScreen(opts: TtiViewerOptions): TeletextRow[] {
+  const totalLines = opts.ttiLines.length;
+  const maxScroll = Math.max(0, totalLines - TTI_VIEWER_VISIBLE_ROWS);
+  const start = Math.max(0, Math.min(opts.scrollTop, maxScroll));
+  const end = Math.min(totalLines, start + TTI_VIEWER_VISIBLE_ROWS);
+
+  const indicator =
+    opts.pageBuffer.length > 0
+      ? { text: 'P' + opts.pageBuffer.padEnd(3, '-'), fg: 'green' as TeletextFgColor }
+      : opts.isPageInputActive
+        ? { text: 'P___', fg: 'green' as TeletextFgColor }
+        : { text: 'P' + opts.currentPage, fg: 'white' as TeletextFgColor };
+
+  const header = buildHeaderRow({
+    indicatorText: indicator.text,
+    indicatorFg: indicator.fg,
+    currentPage: opts.currentPage,
+    subpageLabel: 'TTI',
+    clock: opts.clock,
+    onClickIndicatorAction: { type: 'focusField', fieldId: '__page_tune__' },
+  });
+
+  const infoRow = compileTeletextRow([
+    ttx.alpha('cyan'),
+    ttx.text(fitText(`LINES ${start + 1}-${Math.max(1, end)}/${totalLines}`, 22)),
+    ttx.alpha('yellow', {
+      action: { type: 'scrollTtiSource', delta: -4 },
+      ariaLabel: 'Scroll TTI source up',
+    }),
+    ttx.text('UP ', {
+      action: { type: 'scrollTtiSource', delta: -4 },
+      ariaLabel: 'Scroll TTI source up',
+    }),
+    ttx.alpha('yellow', {
+      action: { type: 'scrollTtiSource', delta: 4 },
+      ariaLabel: 'Scroll TTI source down',
+    }),
+    ttx.text('DOWN', {
+      action: { type: 'scrollTtiSource', delta: 4 },
+      ariaLabel: 'Scroll TTI source down',
+    }),
+  ]);
+
+  const codeRows: TeletextRow[] = [];
+  for (let i = 0; i < TTI_VIEWER_VISIBLE_ROWS; i++) {
+    const line = opts.ttiLines[start + i] ?? '';
+    codeRows.push(textRow(line, 'white'));
+  }
+
+  const copyOpts = {
+    action: { type: 'copyTtiSource' as const },
+    ariaLabel: 'Copy .tti source to clipboard',
+  };
+  const saveOpts = {
+    action: { type: 'downloadTtiSource' as const },
+    ariaLabel: `Download P${opts.currentPage}.tti file`,
+  };
+  const closeOpts = {
+    action: { type: 'closeTtiSource' as const },
+    ariaLabel: 'Close TTI source viewer',
+  };
+
+  const controlRow = compileTeletextRow([
+    ttx.alpha('green'),
+    ttx.newBg(copyOpts),
+    ttx.alpha('blue', copyOpts),
+    ttx.text('COPY TTI ', copyOpts),
+    ttx.blackBg(),
+    ttx.alpha('cyan'),
+    ttx.newBg(saveOpts),
+    ttx.alpha('blue', saveOpts),
+    ttx.text('SAVE .TTI ', saveOpts),
+    ttx.blackBg(),
+    ttx.alpha('red'),
+    ttx.newBg(closeOpts),
+    ttx.alpha('white', closeOpts),
+    ttx.text('CLOSE ', closeOpts),
+    ttx.blackBg(),
+  ]);
+
+  const statusRow = textRow(
+    opts.statusMsg
+      ? opts.statusMsg
+      : 'UP/DOWN/WHEEL TO SCROLL  ^ = ESC (0X1B)',
+    opts.statusMsg ? 'yellow' : 'green'
+  );
+
+  const fastext = buildFastextRow([
+    { label: 'Close', fg: 'white', bg: 'red', action: { type: 'closeTtiSource' } },
+    { label: 'Copy', fg: 'blue', bg: 'green', action: { type: 'copyTtiSource' } },
+    {
+      label: end >= totalLines ? 'Top' : 'More',
+      fg: 'blue',
+      bg: 'yellow',
+      action: { type: 'scrollTtiSource', delta: end >= totalLines ? -maxScroll : 8 },
+    },
+    { label: 'Save', fg: 'blue', bg: 'cyan', action: { type: 'downloadTtiSource' } },
+  ]);
+
+  return [
+    header,
+    ...doubleHeightBannerRows(`TTI SOURCE - P${opts.currentPage}`, 'yellow', 'blue'),
+    infoRow,
+    ...codeRows,
+    mosaicDividerRow('cyan'),
+    controlRow,
+    statusRow,
+    fastext,
+  ];
+}
+
 
