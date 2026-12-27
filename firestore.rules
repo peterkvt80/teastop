@@ -109,6 +109,7 @@ service cloud.firestore {
       return data.keys().hasAll([
         'page',
         'title',
+        'serviceType',
         'description',
         'linkCaption',
         'url',
@@ -121,6 +122,7 @@ service cloud.firestore {
       data.keys().hasOnly([
         'page',
         'title',
+        'serviceType',
         'description',
         'linkCaption',
         'url',
@@ -132,6 +134,14 @@ service cloud.firestore {
       ]) &&
       isValidServicePageId(data.page) &&
       data.title is string && data.title.size() >= 1 && data.title.size() <= 14 &&
+      data.serviceType in [
+        'Broadcast',
+        'Retro Repro',
+        'Amateur',
+        'Art',
+        'Archive (static)',
+        'Time Machine'
+      ] &&
       data.description is string && data.description.size() >= 1 && data.description.size() <= 240 &&
       data.linkCaption is string && data.linkCaption.size() >= 1 && data.linkCaption.size() <= 34 &&
       data.url is string && data.url.size() >= 1 && data.url.size() <= 128 && data.url.matches('^https?://.*$') &&
@@ -214,7 +224,7 @@ service cloud.firestore {
           (
             isAdmin() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'description', 'linkCaption', 'url', 'isCore', 'updatedAt'
+              'title', 'serviceType', 'description', 'linkCaption', 'url', 'isCore', 'updatedAt'
             ])
           ) ||
           (
@@ -222,7 +232,7 @@ service cloud.firestore {
             existing().isCore == false &&
             incoming().isCore == false &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'description', 'linkCaption', 'url', 'updatedAt'
+              'title', 'serviceType', 'description', 'linkCaption', 'url', 'updatedAt'
             ])
           )
         );

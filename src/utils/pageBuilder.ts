@@ -1,6 +1,7 @@
 import { GUIDE_PAGES } from '../data/teletextData';
 import type {
   ProjectCategory,
+  ServiceType,
   TeletextFgColor,
   TeletextProject,
   TeletextRow,
@@ -60,6 +61,7 @@ export interface ServiceFormState {
   originalPage?: string;
   page: string;
   title: string;
+  serviceType: ServiceType;
   description: string;
   linkCaption: string;
   url: string;
@@ -97,6 +99,9 @@ export interface BuildPageOptions {
 }
 
 const CATEGORIES: ProjectCategory[] = ['TOOL', 'FEED', 'ART', 'SPEC', 'GUIDE'];
+
+const SERVICE_TYPE_ROW_1: ServiceType[] = ['Broadcast', 'Retro Repro', 'Amateur'];
+const SERVICE_TYPE_ROW_2: ServiceType[] = ['Art', 'Archive (static)', 'Time Machine'];
 
 // 64 sixels wide (32 chars) x 9 sixels tall (3 chars) TEASTOP mosaic banner
 // Centered: 5 + 54 + 5 = 64 sixels
@@ -1860,6 +1865,41 @@ function buildServiceFormPage(opts: BuildPageOptions): TeletextRow[] {
       ttx.text(' (MAX 14)'),
     ]),
     blankRow(),
+    ...(() => {
+      const makeTypeTokens = (
+        prefix: TeletextToken[],
+        types: ServiceType[]
+      ): TeletextToken[] => {
+        const tokens: TeletextToken[] = [...prefix];
+        for (const st of types) {
+          const label = st.toUpperCase();
+          const selected = f.serviceType === st;
+          const stOpts = {
+            action: { type: 'selectServiceType' as const, serviceType: st },
+            ariaLabel: `Select service type ${st}`,
+          };
+          if (selected) {
+            tokens.push(
+              ttx.alpha('yellow'),
+              ttx.newBg(stOpts),
+              ttx.alpha('blue', stOpts),
+              ttx.text(label + ' ', stOpts),
+              ttx.blackBg()
+            );
+          } else {
+            tokens.push(ttx.alpha('white', stOpts), ttx.text(label, stOpts));
+          }
+        }
+        return tokens;
+      };
+      return [
+        compileTeletextRow(
+          makeTypeTokens([ttx.alpha('cyan'), ttx.text('TYPE:')], SERVICE_TYPE_ROW_1)
+        ),
+        compileTeletextRow(makeTypeTokens([ttx.text('  ')], SERVICE_TYPE_ROW_2)),
+      ];
+    })(),
+    blankRow(),
     compileTeletextRow([
       ttx.alpha('cyan'),
       ttx.text('CAP  :'),
@@ -2040,15 +2080,22 @@ function buildServiceDetailPage(
   const body: TeletextRow[] = [
     ...doubleHeightBannerRows(service.title, 'yellow', 'blue'),
     blankRow(),
+    compileTeletextRow([
+      ttx.alpha('cyan'),
+      ttx.text('TYPE:'),
+      ttx.alpha('yellow'),
+      ttx.text(service.serviceType.toUpperCase()),
+    ]),
+    blankRow(),
     textRow('DESCRIPTION:', 'cyan'),
   ];
 
-  const descLines = wrapWords(service.description, 38).slice(0, 8);
+  const descLines = wrapWords(service.description, 38).slice(0, 7);
   for (const line of descLines) {
     body.push(textRow(line, 'white'));
   }
 
-  while (body.length < 12) body.push(blankRow());
+  while (body.length < 13) body.push(blankRow());
 
   body.push(mosaicDividerRow('cyan'));
   body.push(textRow('OPEN SERVICE:', 'cyan'));

@@ -158,6 +158,18 @@
           "maxLength": 14,
           "description": "Uppercase service title."
         },
+        "serviceType": {
+          "type": "string",
+          "enum": [
+            "Broadcast",
+            "Retro Repro",
+            "Amateur",
+            "Art",
+            "Archive (static)",
+            "Time Machine"
+          ],
+          "description": "Classification type of the teletext service."
+        },
         "description": {
           "type": "string",
           "minLength": 1,
@@ -205,6 +217,7 @@
       "required": [
         "page",
         "title",
+        "serviceType",
         "description",
         "linkCaption",
         "url",

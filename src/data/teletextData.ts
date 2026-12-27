@@ -177,6 +177,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '402',
     title: 'TEXTAVARP',
+    serviceType: 'Broadcast',
     description:
       'RUV Iceland national broadcaster teletext service. Launched in 1991 with news, weather, TV schedules, sports and road info.',
     linkCaption: 'OPEN RUV TEXTAVARP (ICELAND)',
@@ -185,6 +186,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '403',
     title: 'TELETEKST.LOL',
+    serviceType: 'Retro Repro',
     description:
       'Retro Belgian & Dutch style web teletext tribute with news, TV guides, hidden pages and interactive browser minigames.',
     linkCaption: 'OPEN TELETEKST.LOL (BE/NL)',
@@ -193,6 +195,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '404',
     title: 'ARD-TEXT',
+    serviceType: 'Broadcast',
     description:
       'German public broadcaster Das Erste videotext service with national news, Bundesliga football, weather, culture and TV listings.',
     linkCaption: 'OPEN ARD-TEXT (GERMANY)',
@@ -201,6 +204,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '405',
     title: 'ZDFTEXT',
+    serviceType: 'Broadcast',
     description:
       'ZDF national German teletext service featuring headlines, politics, live sports tables, weather forecasts and schedule pages.',
     linkCaption: 'OPEN ZDFTEXT (GERMANY)',
@@ -209,6 +213,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '406',
     title: 'BR-TEXT',
+    serviceType: 'Broadcast',
     description:
       'Bayerischer Rundfunk regional teletext covering Bavaria news, Alpine weather, local sports, traffic and TV/radio listings.',
     linkCaption: 'OPEN BR-TEXT (BAVARIA)',
@@ -217,6 +222,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '407',
     title: 'NDR TEXT',
+    serviceType: 'Broadcast',
     description:
       'Norddeutscher Rundfunk videotext serving northern Germany with regional news, coastal weather, sports and programme guides.',
     linkCaption: 'OPEN NDR TEXT (NORTH GERMANY)',
@@ -225,6 +231,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '408',
     title: 'WDR TEXT',
+    serviceType: 'Broadcast',
     description:
       'Westdeutscher Rundfunk teletext for North Rhine-Westphalia offering regional news, traffic reports, weather and sports scores.',
     linkCaption: 'OPEN WDR TEXT (WEST GERMANY)',
@@ -233,6 +240,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '409',
     title: 'SWR TEXT',
+    serviceType: 'Broadcast',
     description:
       'Sudwestrundfunk teletext covering Baden-Wurttemberg and Rhineland-Palatinate with news, weather, sports and TV schedules.',
     linkCaption: 'OPEN SWR TEXT (SW GERMANY)',
@@ -241,6 +249,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '410',
     title: 'MDR TEXT',
+    serviceType: 'Broadcast',
     description:
       'Mitteldeutscher Rundfunk teletext for Saxony, Saxony-Anhalt and Thuringia with news, regional sport and service updates.',
     linkCaption: 'OPEN MDR TEXT (CENTRAL GERMANY)',
@@ -249,6 +258,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '411',
     title: 'HR-TEXT',
+    serviceType: 'Broadcast',
     description:
       'Hessischer Rundfunk regional videotext with Hesse news, Frankfurt traffic, sports results, weather and daily TV schedules.',
     linkCaption: 'OPEN HR-TEXT (HESSE)',
@@ -257,6 +267,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '412',
     title: 'RBB TEXT',
+    serviceType: 'Broadcast',
     description:
       'Rundfunk Berlin-Brandenburg teletext carrying metro and regional news, weather, sports and cultural listings.',
     linkCaption: 'OPEN RBB TEXT (BERLIN/BRANDENBG)',
@@ -265,6 +276,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '413',
     title: '3SAT TELETEXT',
+    serviceType: 'Broadcast',
     description:
       'Joint German, Austrian and Swiss public cultural channel teletext with arts news, science features and programme listings.',
     linkCaption: 'OPEN 3SAT TELETEXT (DE/AT/CH)',
@@ -273,6 +285,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '414',
     title: 'ORF TELETEXT',
+    serviceType: 'Broadcast',
     description:
       'Austria national broadcaster teletext launched in 1980. Carries breaking news, Alpine weather, sport, flight info and TV guides.',
     linkCaption: 'OPEN ORF TELETEXT (AUSTRIA)',
@@ -281,6 +294,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '415',
     title: 'SWISS TXT',
+    serviceType: 'Broadcast',
     description:
       'Switzerland multilingual teletext service serving SRF (German), RTS (French) and RSI (Italian) with news, sport and schedules.',
     linkCaption: 'OPEN SWISS TXT (SWITZERLAND)',
@@ -289,6 +303,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '416',
     title: 'NOS TELETEKST',
+    serviceType: 'Broadcast',
     description:
       'Iconic Dutch public broadcaster teletext running since 1980 with crisp news headlines, Eredivisie tables, weather and travel.',
     linkCaption: 'OPEN NOS TELETEKST (NETHERLANDS)',
@@ -297,6 +312,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '417',
     title: 'OMROEP ZEELAND',
+    serviceType: 'Broadcast',
     description:
       'Regional Dutch broadcaster teletext for Zeeland province with local news, coastal weather, ferry updates and sports.',
     linkCaption: 'OPEN OMROEP ZEELAND (NL)',
@@ -305,6 +321,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '418',
     title: 'YLE TEKSTI-TV',
+    serviceType: 'Broadcast',
     description:
       'Finland national public broadcaster teletext since 1981. Features news, weather, ice hockey and football tables, and guides.',
     linkCaption: 'OPEN YLE TEKSTI-TV (FINLAND)',
@@ -313,6 +330,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '419',
     title: 'SVT TEXT',
+    serviceType: 'Broadcast',
     description:
       'Sweden public broadcaster teletext launched in 1979, browsable live via the TextTV.nu web reader for news, weather and P377 sport.',
     linkCaption: 'OPEN SVT TEXT VIA TEXTTV.NU (SE)',
@@ -321,6 +339,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '420',
     title: 'RAI TELEVIDEO',
+    serviceType: 'Broadcast',
     description:
       'Italy national broadcaster teletext operating since 1984 with national and regional editions, Serie A scores and travel info.',
     linkCaption: 'OPEN RAI TELEVIDEO (ITALY)',
@@ -329,6 +348,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '421',
     title: 'RTVE TELETEXTO',
+    serviceType: 'Broadcast',
     description:
       'Spain public broadcaster teletext covering La 1 and La 2 with news bulletins, La Liga results, weather, lotteries and listings.',
     linkCaption: 'OPEN RTVE TELETEXTO (SPAIN)',
@@ -337,6 +357,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '422',
     title: 'TVP TELEGAZETA',
+    serviceType: 'Broadcast',
     description:
       'Poland national broadcaster teletext serving TVP1 and TVP2 with news headlines, weather, sports scores and TV schedules.',
     linkCaption: 'OPEN TVP TELEGAZETA (POLAND)',
@@ -345,6 +366,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '423',
     title: 'TELETEXT CT',
+    serviceType: 'Broadcast',
     description:
       'Czech Television public teletext offering news, sports, weather, public transport info and full channel programme guides.',
     linkCaption: 'OPEN TELETEXT CT (CZECHIA)',
@@ -353,6 +375,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '424',
     title: 'HRT TELETEKST',
+    serviceType: 'Broadcast',
     description:
       'Croatian Radiotelevision national teletext featuring breaking news, Adriatic weather, football results and daily TV listings.',
     linkCaption: 'OPEN HRT TELETEKST (CROATIA)',
@@ -361,6 +384,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '425',
     title: 'RTVSLO TEXT',
+    serviceType: 'Broadcast',
     description:
       'Radiotelevizija Slovenija teletext providing Slovenian news, sport, weather, traffic updates and broadcast schedules.',
     linkCaption: 'OPEN RTVSLO TELETEKST (SLOVENIA)',
@@ -369,6 +393,7 @@ export const DEFAULT_SERVICES: TeletextService[] = [
   {
     page: '426',
     title: 'BHT1 TELETEKST',
+    serviceType: 'Broadcast',
     description:
       'BHRT public broadcaster teletext for Bosnia and Herzegovina with domestic and world news, weather, sports and listings.',
     linkCaption: 'OPEN BHT1 TELETEKST (BOSNIA)',

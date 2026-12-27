@@ -169,6 +169,7 @@ export default function App() {
     mode: 'add',
     page: nextAvailableServicePage(DEFAULT_SERVICES),
     title: '',
+    serviceType: 'Broadcast',
     description: '',
     linkCaption: '',
     url: 'https://',
@@ -337,6 +338,7 @@ export default function App() {
             mode: 'add',
             page: nextAvailableServicePage(services),
             title: '',
+            serviceType: 'Broadcast',
             description: '',
             linkCaption: '',
             url: 'https://',
@@ -793,6 +795,7 @@ export default function App() {
     const nextService: TeletextService = {
       page: cleanPage,
       title: cleanTitle.slice(0, 14),
+      serviceType: serviceFormState.serviceType,
       description: cleanDesc || `${cleanTitle} live teletext service.`,
       linkCaption: cleanCaption,
       url: cleanUrl,
@@ -812,6 +815,7 @@ export default function App() {
         mode: 'add',
         page: nextAvailableServicePage([...services, nextService]),
         title: '',
+        serviceType: 'Broadcast',
         description: '',
         linkCaption: '',
         url: 'https://',
@@ -1027,6 +1031,9 @@ export default function App() {
         case 'selectCategory':
           setFormState((prev) => ({ ...prev, category: action.category }));
           break;
+        case 'selectServiceType':
+          setServiceFormState((prev) => ({ ...prev, serviceType: action.serviceType }));
+          break;
         case 'signIn':
           signInWithGoogle()
             .then((signedInUser) => {
@@ -1122,6 +1129,7 @@ export default function App() {
             originalPage: svc.page,
             page: svc.page,
             title: svc.title,
+            serviceType: svc.serviceType,
             description: svc.description,
             linkCaption: svc.linkCaption,
             url: svc.url || 'https://',

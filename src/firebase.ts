@@ -27,9 +27,19 @@ import {
 import firebaseConfig from '../firebase-applet-config.json';
 import type {
   ProjectCategory,
+  ServiceType,
   TeletextProject,
   TeletextService,
 } from './types/teletext';
+
+export const SERVICE_TYPES: ServiceType[] = [
+  'Broadcast',
+  'Retro Repro',
+  'Amateur',
+  'Art',
+  'Archive (static)',
+  'Time Machine',
+];
 
 export const ADMIN_EMAIL = 'peterk.vt80@gmail.com';
 const PROJECTS_COLLECTION = 'projects';
@@ -161,6 +171,13 @@ function sanitizeCategory(cat: string): ProjectCategory {
     return cat;
   }
   return 'TOOL';
+}
+
+function sanitizeServiceType(raw: string): ServiceType {
+  if ((SERVICE_TYPES as string[]).includes(raw)) {
+    return raw as ServiceType;
+  }
+  return 'Broadcast';
 }
 
 function sanitizeYear(raw: string): string {
@@ -411,6 +428,7 @@ export function subscribePublicServices(
         list.push({
           page,
           title: String(d.title ?? 'UNTITLED').slice(0, 14),
+          serviceType: sanitizeServiceType(String(d.serviceType ?? 'Broadcast')),
           description: String(d.description ?? '').slice(0, SERVICE_DESC_MAX_LEN),
           linkCaption: String(d.linkCaption ?? 'OPEN SERVICE').slice(
             0,
@@ -443,6 +461,7 @@ export async function saveServiceToCloud(
   const path = `${SERVICES_COLLECTION}/${page}`;
 
   const title = (service.title.trim().toUpperCase() || 'UNTITLED').slice(0, 14);
+  const serviceType = sanitizeServiceType(service.serviceType);
   const description = (
     service.description.replace(/[\r\n]+/g, ' ').trim() || `${title} live teletext service.`
   ).slice(0, SERVICE_DESC_MAX_LEN);
@@ -456,6 +475,7 @@ export async function saveServiceToCloud(
       await setDoc(doc(db, SERVICES_COLLECTION, page), {
         page,
         title,
+        serviceType,
         description,
         linkCaption,
         url,
@@ -468,6 +488,7 @@ export async function saveServiceToCloud(
     } else {
       const updatePayload: Record<string, unknown> = {
         title,
+        serviceType,
         description,
         linkCaption,
         url,

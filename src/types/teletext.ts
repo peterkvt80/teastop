@@ -27,9 +27,18 @@ export interface TeletextProject {
   isCloud?: boolean;
 }
 
+export type ServiceType =
+  | 'Broadcast'
+  | 'Retro Repro'
+  | 'Amateur'
+  | 'Art'
+  | 'Archive (static)'
+  | 'Time Machine';
+
 export interface TeletextService {
   page: string; // 3-digit page number in magazine 400 (402-499)
   title: string; // max 14 chars uppercase
+  serviceType: ServiceType;
   description: string; // max 240 chars
   linkCaption: string; // max 34 chars (displayed clickable label; raw URL is hidden)
   url: string; // max 128 chars (hidden destination URL)
@@ -78,7 +87,8 @@ export interface TeletextRun {
     | { type: 'deleteService'; page: string }
     | { type: 'submitServiceForm' }
     | { type: 'cancelServiceForm' }
-    | { type: 'scrollServiceDesc'; delta: number };
+    | { type: 'scrollServiceDesc'; delta: number }
+    | { type: 'selectServiceType'; serviceType: ServiceType };
   ariaLabel?: string;
   isFastext?: boolean;
   inputField?: {
