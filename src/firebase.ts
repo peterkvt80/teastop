@@ -35,7 +35,7 @@ import type {
 export const SERVICE_TYPES: ServiceType[] = [
   'Broadcast',
   'Retro Repro',
-  'Amateur',
+  'Hobbyist',
   'Art',
   'Archive (static)',
   'Time Machine',
@@ -49,6 +49,7 @@ const NEWSFLASH_DOC_ID = '150';
 export const NEWSFLASH_MAX_LEN = 180;
 export const SERVICE_DESC_MAX_LEN = 240;
 export const SERVICE_CAPTION_MAX_LEN = 34;
+export const URL_MAX_LEN = 512;
 export const DEFAULT_NEWSFLASH_TEXT =
   'NEWSFLASH - Click inside this box to type a message for everyone. No login needed.';
 
@@ -174,6 +175,9 @@ function sanitizeCategory(cat: string): ProjectCategory {
 }
 
 function sanitizeServiceType(raw: string): ServiceType {
+  if (raw === 'Amateur') {
+    return 'Hobbyist';
+  }
   if ((SERVICE_TYPES as string[]).includes(raw)) {
     return raw as ServiceType;
   }
@@ -187,10 +191,10 @@ function sanitizeYear(raw: string): string {
 }
 
 function sanitizeUrl(raw: string): string {
-  const trimmed = raw.trim().slice(0, 128);
+  const trimmed = raw.trim().slice(0, URL_MAX_LEN);
   if (!trimmed || trimmed === 'https://' || trimmed === 'http://') return '';
   if (/^https?:\/\/.+/i.test(trimmed)) return trimmed;
-  return `https://${trimmed}`.slice(0, 128);
+  return `https://${trimmed}`.slice(0, URL_MAX_LEN);
 }
 
 function sanitizeStringList(
@@ -434,7 +438,7 @@ export function subscribePublicServices(
             0,
             SERVICE_CAPTION_MAX_LEN
           ),
-          url: String(d.url ?? '').slice(0, 128),
+          url: String(d.url ?? '').slice(0, URL_MAX_LEN),
           isCore: Boolean(d.isCore),
           isPublic: Boolean(d.isPublic),
           authorId: typeof d.authorId === 'string' ? d.authorId : undefined,

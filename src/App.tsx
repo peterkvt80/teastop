@@ -25,6 +25,7 @@ import {
   subscribePublicProjects,
   subscribePublicServices,
   syncDefaultsToCloud,
+  URL_MAX_LEN,
 } from './firebase';
 import type {
   ProjectCategory,
@@ -903,7 +904,7 @@ export default function App() {
       .replace(/[\r\n]+/g, ' ')
       .trim()
       .slice(0, SERVICE_CAPTION_MAX_LEN);
-    const cleanUrl = serviceFormState.url.trim().slice(0, 128);
+    const cleanUrl = serviceFormState.url.trim().slice(0, URL_MAX_LEN);
 
     if (!/^4\d{2}$/.test(cleanPage) || cleanPage === '400' || cleanPage === '401') {
       setServiceFormState((prev) => ({
@@ -1457,7 +1458,7 @@ export default function App() {
         } else if (fieldId === 'svcCaption') {
           nextCaret = Math.min(rawCaret, SERVICE_CAPTION_MAX_LEN);
         } else if (fieldId === 'svcUrl') {
-          nextCaret = Math.min(rawCaret, 128);
+          nextCaret = Math.min(rawCaret, URL_MAX_LEN);
         } else if (fieldId === 'svcDesc') {
           nextCaret = Math.min(rawCaret, SERVICE_DESC_MAX_LEN);
         }
@@ -1490,7 +1491,7 @@ export default function App() {
               .replace(/[\r\n]+/g, ' ')
               .slice(0, SERVICE_CAPTION_MAX_LEN);
           } else if (fieldId === 'svcUrl') {
-            next.url = value.slice(0, 128);
+            next.url = value.slice(0, URL_MAX_LEN);
           } else if (fieldId === 'svcDesc') {
             next.description = value
               .replace(/[\r\n]+/g, ' ')
@@ -1554,7 +1555,7 @@ export default function App() {
       } else if (fieldId === 'shortDesc') {
         nextCaret = Math.min(rawCaret, 18);
       } else if (fieldId === 'url') {
-        nextCaret = Math.min(rawCaret, 64);
+        nextCaret = Math.min(rawCaret, URL_MAX_LEN);
       } else if (fieldId === 'notes') {
         nextCaret = Math.min(rawCaret, OVERVIEW_MAX_LEN);
       }
@@ -1585,7 +1586,7 @@ export default function App() {
         } else if (fieldId === 'shortDesc') {
           next.shortDesc = value.slice(0, 18);
         } else if (fieldId === 'url') {
-          next.url = value.slice(0, 64);
+          next.url = value.slice(0, URL_MAX_LEN);
         } else if (fieldId === 'notes') {
           next.notes = value.slice(0, OVERVIEW_MAX_LEN);
         }

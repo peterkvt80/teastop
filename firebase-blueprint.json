@@ -45,7 +45,7 @@
         },
         "url": {
           "type": "string",
-          "maxLength": 128,
+          "maxLength": 512,
           "description": "Optional live URL for the project."
         },
         "summary": {
@@ -163,7 +163,7 @@
           "enum": [
             "Broadcast",
             "Retro Repro",
-            "Amateur",
+            "Hobbyist",
             "Art",
             "Archive (static)",
             "Time Machine"
@@ -185,7 +185,7 @@
         "url": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128,
+          "maxLength": 512,
           "pattern": "^https?://.*$",
           "description": "Hidden destination URL opened when the link caption is clicked."
         },

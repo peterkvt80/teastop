@@ -100,7 +100,7 @@ export interface BuildPageOptions {
 
 const CATEGORIES: ProjectCategory[] = ['TOOL', 'FEED', 'ART', 'SPEC', 'GUIDE'];
 
-const SERVICE_TYPE_ROW_1: ServiceType[] = ['Broadcast', 'Retro Repro', 'Amateur'];
+const SERVICE_TYPE_ROW_1: ServiceType[] = ['Broadcast', 'Retro Repro', 'Hobbyist'];
 const SERVICE_TYPE_ROW_2: ServiceType[] = ['Art', 'Archive (static)', 'Time Machine'];
 
 // 64 sixels wide (32 chars) x 9 sixels tall (3 chars) TEASTOP mosaic banner
@@ -1238,7 +1238,7 @@ function buildFormPage(opts: BuildPageOptions): TeletextRow[] {
         f.url,
         29,
         f.activeField === 'url',
-        64,
+        512,
         f.activeField === 'url' ? opts.activeCaret : undefined
       ),
       ttx.blackBg(),
@@ -1868,7 +1868,8 @@ function buildServiceFormPage(opts: BuildPageOptions): TeletextRow[] {
     ...(() => {
       const makeTypeTokens = (
         prefix: TeletextToken[],
-        types: ServiceType[]
+        types: ServiceType[],
+        padSelected = true
       ): TeletextToken[] => {
         const tokens: TeletextToken[] = [...prefix];
         for (const st of types) {
@@ -1883,7 +1884,7 @@ function buildServiceFormPage(opts: BuildPageOptions): TeletextRow[] {
               ttx.alpha('yellow'),
               ttx.newBg(stOpts),
               ttx.alpha('blue', stOpts),
-              ttx.text(label + ' ', stOpts),
+              ttx.text(padSelected ? label + ' ' : label, stOpts),
               ttx.blackBg()
             );
           } else {
@@ -1894,7 +1895,11 @@ function buildServiceFormPage(opts: BuildPageOptions): TeletextRow[] {
       };
       return [
         compileTeletextRow(
-          makeTypeTokens([ttx.alpha('cyan'), ttx.text('TYPE:')], SERVICE_TYPE_ROW_1)
+          makeTypeTokens(
+            [ttx.alpha('cyan'), ttx.text('TYPE:')],
+            SERVICE_TYPE_ROW_1,
+            false
+          )
         ),
         compileTeletextRow(makeTypeTokens([ttx.text('  ')], SERVICE_TYPE_ROW_2)),
       ];
@@ -1928,7 +1933,7 @@ function buildServiceFormPage(opts: BuildPageOptions): TeletextRow[] {
         f.url,
         28,
         f.activeField === 'svcUrl',
-        128,
+        512,
         f.activeField === 'svcUrl' ? opts.activeCaret : undefined
       ),
       ttx.blackBg(),
