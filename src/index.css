@@ -133,3 +133,33 @@ body {
   background-color: var(--ttx-white);
   color: var(--ttx-blue);
 }
+
+/* Full 8-column native overlay input on Row 0 so mobile/older phones open the keypad directly */
+.ttx-page-tune-input {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--cell-w) * 8);
+  height: var(--cell-h);
+  opacity: 0;
+  font-size: 16px;
+  line-height: 1;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  cursor: pointer;
+  z-index: 2;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ttx-page-tune-active .ttx-cell,
+.ttx-row:has(.ttx-page-tune-input:hover) .ttx-page-tune-cell .ttx-cell,
+.ttx-row:has(.ttx-page-tune-input:focus) .ttx-page-tune-cell .ttx-cell {
+  background-color: var(--ttx-white);
+  color: var(--ttx-blue);
+}
+

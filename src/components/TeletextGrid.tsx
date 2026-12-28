@@ -105,7 +105,7 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (!onLongPress) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if ((e.target as HTMLElement | null)?.closest('[data-ttx-menu="true"]')) return;
+    if ((e.target as HTMLElement | null)?.closest('[data-ttx-menu="true"], .ttx-page-tune-input')) return;
 
     clearLongPress();
     suppressNextClickRef.current = false;
@@ -139,8 +139,12 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
   };
 
   useEffect(() => {
-    if (pageInputActive && inputRefs.current['__page_tune__']) {
-      inputRefs.current['__page_tune__']?.focus();
+    const el = inputRefs.current['__page_tune__'];
+    if (!el) return;
+    if (pageInputActive && document.activeElement !== el) {
+      el.focus();
+    } else if (!pageInputActive && document.activeElement === el) {
+      el.blur();
     }
   }, [pageInputActive]);
 
@@ -284,40 +288,56 @@ export const TeletextGrid: React.FC<TeletextGridProps> = ({
       <div ref={gridRef} className="ttx-grid">
         {rows.map((row, rowIdx) => (
           <div key={rowIdx} className="ttx-row relative">
+            {rowIdx === 0 && (
+              <input
+                ref={(el) => {
+                  inputRefs.current['__page_tune__'] = el;
+                }}
+                type="tel"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={3}
+                value={pageBuffer}
+                onFocus={() => {
+                  clearLongPress();
+                  if (!pageInputActive) {
+                    onAction({ type: 'focusField', fieldId: '__page_tune__' });
+                  }
+                }}
+                onChange={(e) => onPageInputChange(e.target.value)}
+                onBlur={onPageInputBlur}
+                className="ttx-page-tune-input"
+                aria-label="Enter 3-digit Teletext page number"
+              />
+            )}
             {row.map((run, runIdx) => {
               const key = `r${rowIdx}-c${runIdx}`;
 
-              // Special top-left 3-digit page input cell on Row 0
+              // Special top-left 3-digit page input cell on Row 0 (covered by native overlay input)
               if (
                 run.action?.type === 'focusField' &&
                 run.action.fieldId === '__page_tune__'
               ) {
                 return (
-                  <label
+                  <span
                     key={key}
-                    className="contents cursor-pointer group ttx-link"
-                    aria-label={run.ariaLabel ?? 'Enter 3-digit page number'}
-                    onClick={() => {
-                      onAction(run.action!);
-                      inputRefs.current['__page_tune__']?.focus();
-                    }}
+                    className={`contents ttx-page-tune-wrap ${
+                      pageInputActive ? 'ttx-page-tune-active' : ''
+                    }`}
+                    aria-hidden="true"
                   >
-                    <input
-                      ref={(el) => {
-                        inputRefs.current['__page_tune__'] = el;
-                      }}
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={3}
-                      value={pageBuffer}
-                      onChange={(e) => onPageInputChange(e.target.value)}
-                      onBlur={onPageInputBlur}
-                      className="sr-only"
-                      aria-label="Type 3-digit Teletext page number"
-                    />
-                    {renderCells(run, key)}
-                  </label>
+                    {renderCells(run, key).map((cell, i) => (
+                      <span
+                        key={`${key}-wrap-${i}`}
+                        className="contents ttx-page-tune-cell"
+                      >
+                        {cell}
+                      </span>
+                    ))}
+                  </span>
                 );
               }
 
